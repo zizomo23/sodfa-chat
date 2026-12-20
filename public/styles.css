@@ -1803,3 +1803,41 @@ html, body { height: 100%; overscroll-behavior: none; }
 @media (hover: none) {
   .next-btn kbd { display: none; }
 }
+
+/* ---- Simplified lobby + labelled chat buttons + tighter phone scale ---- */
+.cta-group { grid-template-columns: 1fr; }
+
+@media (max-width: 640px) {
+  html { font-size: 15px; }
+
+  .control-btn {
+    flex-direction: column;
+    gap: 1px;
+    padding: 5px 2px;
+    font-size: 0.68rem;
+    line-height: 1.2;
+  }
+  .control-btn > span:first-child { font-size: 1.05rem; line-height: 1; }
+  .control-btn .btn-label { display: block; }
+  .next-btn { flex: 1.5 1 0; font-size: 0.78rem; }
+
+  .hero-card { padding: 10px 12px 0; }
+  .chat-header { padding: 6px 10px; }
+  .messages-area { padding: 8px 10px; }
+}
+
+@media (max-width: 360px) {
+  html { font-size: 14px; }
+}
+
+/* Games drawer on phones: compact so the chat stays visible */
+@media (max-width: 640px) {
+  .games-panel { padding: 8px 10px 10px; max-height: 46%; overflow-y: auto; flex-shrink: 0; }
+  .games-header { margin-bottom: 8px; }
+  .games-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
+  .games-tabs::-webkit-scrollbar { display: none; }
+  .game-tab { white-space: nowrap; padding: 5px 10px; font-size: 0.76rem; flex-shrink: 0; }
+  .xo-layout { gap: 8px; flex-wrap: nowrap; }
+  .xo-board { grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); gap: 5px; }
+  .xo-cell { font-size: 1.15rem; border-radius: 10px; }
+}

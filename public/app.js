@@ -29,6 +29,9 @@
   const openProfileBtn = document.getElementById('open-profile-btn');
   const headerProfileSummary = document.getElementById('header-profile-summary');
   const onlineCountEl = document.getElementById('online-count');
+  const onlinePill = document.querySelector('.online-pill');
+  // The live counter only appears once enough real people are online (so it never looks empty).
+  const MIN_ONLINE_TO_SHOW = 10;
   const soundToggleBtn = document.getElementById('sound-toggle');
   const soundIconOn = document.getElementById('sound-icon-on');
   const soundIconOff = document.getElementById('sound-icon-off');
@@ -51,7 +54,6 @@
   const selectedInterestsEl = document.getElementById('selected-interests');
   const suggestBtns = document.querySelectorAll('.chip-suggest');
   const startChatBtn = document.getElementById('start-chat-btn');
-  const demoChatBtn = document.getElementById('demo-chat-btn');
 
   // Profile Modal Elements
   const profileModal = document.getElementById('profile-modal');
@@ -74,7 +76,6 @@
   // Searching Elements
   const searchingTagsEl = document.getElementById('searching-tags');
   const cancelSearchBtn = document.getElementById('cancel-search-btn');
-  const switchDemoBtn = document.getElementById('switch-demo-btn');
 
   // Chat Elements
   const partnerAvatarEl = document.getElementById('partner-avatar');
@@ -126,7 +127,6 @@
   let profile = loadSavedProfile();
   let partnerAlias = 'مجهول';
   let isChatActive = false;
-  let isDemoMode = false;
   let soundEnabled = localStorage.getItem('sodfa-sound') !== 'off';
   let nextConfirmTimer = null;
   let isConfirmingNext = false;
@@ -141,26 +141,6 @@
   let myXoSymbol = 'X';
   let xoOver = false;
   let rpsLocked = false;
-
-  const DEMO_REPLIES = [
-    'أهلاً بيك! الصدفة جمعتنا هنا، عامل إيه النهاردة؟',
-    'تحب نلعب جولة إكس أو أو حجر ورقة مقص من زر الألعاب فوق؟',
-    'تحب نتكلم في إيه؟ أفلام، سفر، ولا فضفضة سريعة؟',
-    'والله يومي كان طويل شوية، فحبيت أغير جو وأتكلم مع حد جديد.',
-    'جميل جداً! عندك هواية بتعملها لما تحب تفصل من الدنيا؟'
-  ];
-  let demoReplyIndex = 0;
-
-  const DEMO_TRUTHS = [
-    'صراحة: إيه أكتر موقف محرج حصلك ومبتنساهوش؟',
-    'صراحة: لو تقدر تغير قرار واحد خدته السنة اللي فاتت، هيكون إيه؟',
-    'صراحة: إيه الحاجة اللي بتخليك تبتسم حتى لو يومك صعب؟'
-  ];
-  const DEMO_DARES = [
-    'تحدي: أوصف مودك دلوقتي باستخدام 3 إيموجيز بس!',
-    'تحدي: رشح أغنية أو فيلم للطرف التاني وقوله ليه يتابعه!',
-    'تحدي: احكي نكتة أو موقف مضحك في سطرين!'
-  ];
 
   // Profile Helpers
   function loadSavedProfile() {
@@ -833,9 +813,9 @@
     });
 
     ws.addEventListener('close', () => {
-      if (isChatActive && !isDemoMode) {
+      if (isChatActive) {
         endChatUI('انقطع الاتصال بالخادم.');
-      } else if (currentView === 'searching' && !isDemoMode && !pendingMatchmaking) {
+      } else if (currentView === 'searching' && !pendingMatchmaking) {
         showView('lobby');
       }
       showConnBanner('انقطع الاتصال.. بنحاول نرجّعه ⏳', 800);
@@ -884,6 +864,7 @@
       case 'stats':
         if (typeof data.online === 'number') {
           onlineCountEl.textContent = data.online;
+          onlinePill.classList.toggle('hidden', data.online < MIN_ONLINE_TO_SHOW);
         }
         break;
 
@@ -897,7 +878,6 @@
         break;
 
       case 'matched':
-        isDemoMode = false;
         myXoSymbol = data.xoSymbol || 'X';
         startChatSession(
           data.partnerAlias,
@@ -1007,7 +987,7 @@
     resetNextConfirm();
     updatePartnerHeader(strangerName, strangerCountry, strangerGender, strangerAvatar);
 
-    chatStatusBadge.textContent = isDemoMode ? 'محاكاة' : 'متصل';
+    chatStatusBadge.textContent = 'متصل';
     chatStatusBadge.className = 'status-badge live';
 
     commonInterestsBar.innerHTML = '';
@@ -1034,11 +1014,7 @@
     endedBar.classList.add('hidden');
     showView('chat');
 
-    appendSystemMessage(
-      isDemoMode
-        ? `تم بدء وضع المحاكاة مع "${partnerAlias}". يمكنك تجربة الدردشة والألعاب الآن.`
-        : `تم توصيلك مع "${partnerAlias}"! محادثتكما لا تُحفظ وتُمسح فور المغادرة.`
-    );
+    appendSystemMessage(`تم توصيلك مع "${partnerAlias}"! محادثتكما لا تُحفظ وتُمسح فور المغادرة.`);
 
     if (initialIcebreaker) {
       appendIcebreaker(initialIcebreaker);
@@ -1221,21 +1197,8 @@
     }
     renderXo();
 
-    if (isLocal && !isDemoMode) {
+    if (isLocal) {
       sendWs({ type: 'xo_move', index });
-    }
-
-    if (isLocal && isDemoMode && !xoOver) {
-      setTimeout(() => {
-        if (xoOver || !isDemoMode) return;
-        const emptyIndices = xoBoard
-          .map((v, i) => (v === '' ? i : -1))
-          .filter((i) => i !== -1);
-        if (emptyIndices.length > 0) {
-          const pick = emptyIndices[Math.floor(Math.random() * emptyIndices.length)];
-          applyXoMove(pick, myXoSymbol === 'X' ? 'O' : 'X', false);
-        }
-      }, 450);
     }
   }
 
@@ -1244,7 +1207,7 @@
     xoTurn = 'X';
     xoOver = false;
     renderXo();
-    if (notifyPartner && !isDemoMode) {
+    if (notifyPartner) {
       sendWs({ type: 'xo_reset' });
     }
   }
@@ -1291,23 +1254,6 @@
       rpsResultEl.classList.add('hidden');
       rpsStatusEl.textContent = `اخترت ${RPS_LABELS[choice]} — في انتظار الطرف الآخر...`;
 
-      if (isDemoMode) {
-        setTimeout(() => {
-          const choices = ['rock', 'paper', 'scissors'];
-          const bot = choices[Math.floor(Math.random() * choices.length)];
-          let outcome = 'draw';
-          if (choice !== bot) {
-            const win =
-              (choice === 'rock' && bot === 'scissors') ||
-              (choice === 'paper' && bot === 'rock') ||
-              (choice === 'scissors' && bot === 'paper');
-            outcome = win ? 'win' : 'lose';
-          }
-          showRpsResult(choice, bot, outcome);
-        }, 650);
-        return;
-      }
-
       sendWs({ type: 'rps_choice', choice });
     });
   });
@@ -1315,27 +1261,16 @@
   // 3. Truth or Dare
   todTruthBtn.addEventListener('click', () => {
     if (!isChatActive) return;
-    if (isDemoMode) {
-      const prompt = DEMO_TRUTHS[Math.floor(Math.random() * DEMO_TRUTHS.length)];
-      appendGameCard('💬 سؤال صراحة', prompt);
-      return;
-    }
     sendWs({ type: 'truth_or_dare', mode: 'truth' });
   });
 
   todDareBtn.addEventListener('click', () => {
     if (!isChatActive) return;
-    if (isDemoMode) {
-      const prompt = DEMO_DARES[Math.floor(Math.random() * DEMO_DARES.length)];
-      appendGameCard('🔥 تحدي سريع', prompt);
-      return;
-    }
     sendWs({ type: 'truth_or_dare', mode: 'dare' });
   });
 
   // Actions
   function startRealMatchmaking() {
-    isDemoMode = false;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       // Server still waking up: show the searching screen and start as soon as we're connected.
       pendingMatchmaking = true;
@@ -1358,27 +1293,7 @@
     showView('searching');
   }
 
-  function startDemoSession() {
-    isDemoMode = true;
-    myXoSymbol = 'X';
-    demoReplyIndex = 0;
-    const demoCommon = interests.length > 0 ? [interests[0]] : ['قهوة', 'سفر'];
-    startChatSession(
-      'مسافر افتراضي',
-      'مصر 🇪🇬',
-      'male',
-      '',
-      demoCommon,
-      'لو تقدر تسافر أي مكان في العالم دلوقتي حالاً، هتختار تروح فين وليه؟'
-    );
-  }
-
   startChatBtn.addEventListener('click', startRealMatchmaking);
-  demoChatBtn.addEventListener('click', startDemoSession);
-  switchDemoBtn.addEventListener('click', () => {
-    sendWs({ type: 'cancel_search' });
-    startDemoSession();
-  });
 
   cancelSearchBtn.addEventListener('click', () => {
     pendingMatchmaking = false;
@@ -1389,7 +1304,7 @@
   brandHome.addEventListener('click', () => {
     if (currentView === 'searching') {
       sendWs({ type: 'cancel_search' });
-    } else if (currentView === 'chat' && isChatActive && !isDemoMode) {
+    } else if (currentView === 'chat' && isChatActive) {
       sendWs({ type: 'disconnect_chat' });
     }
     isChatActive = false;
@@ -1400,20 +1315,6 @@
   function sendImageDataUrl(imageUrl) {
     if (!isChatActive || !imageUrl) return;
     appendMessage('me', '', Date.now(), imageUrl);
-
-    if (isDemoMode) {
-      typingName.textContent = partnerAlias;
-      typingIndicator.classList.remove('hidden');
-      scrollToBottom();
-      setTimeout(() => {
-        if (!isChatActive || !isDemoMode) return;
-        hideTyping();
-        appendMessage('stranger', 'صورة جميلة جداً! 😄', Date.now());
-        playMessageNotification();
-        flashTabTitle();
-      }, 900);
-      return;
-    }
 
     sendWs({ type: 'message', text: '', image: imageUrl });
   }
@@ -1469,22 +1370,6 @@
     messageInput.value = '';
     messageInput.style.height = 'auto';
 
-    if (isDemoMode) {
-      typingName.textContent = partnerAlias;
-      typingIndicator.classList.remove('hidden');
-      scrollToBottom();
-      setTimeout(() => {
-        if (!isChatActive || !isDemoMode) return;
-        hideTyping();
-        const reply = DEMO_REPLIES[demoReplyIndex % DEMO_REPLIES.length];
-        demoReplyIndex += 1;
-        appendMessage('stranger', reply, Date.now());
-        playMessageNotification();
-        flashTabTitle();
-      }, 950);
-      return;
-    }
-
     if (isTypingSent) {
       isTypingSent = false;
       sendWs({ type: 'typing', isTyping: false });
@@ -1508,7 +1393,7 @@
     messageInput.style.height = 'auto';
     messageInput.style.height = `${Math.min(messageInput.scrollHeight, 120)}px`;
 
-    if (!isChatActive || isDemoMode) return;
+    if (!isChatActive) return;
     if (!isTypingSent) {
       isTypingSent = true;
       sendWs({ type: 'typing', isTyping: true });
@@ -1520,23 +1405,9 @@
     }, 1500);
   });
 
-  const DEMO_ICEBREAKERS = [
-    'لو حياتك كانت فيلم، عنوانه هيكون إيه ومين الممثل اللي هيعمل دورك؟',
-    'لو صحيت بكره لقيت معاك قدرة خارقة واحدة بس، هتختار إيه وهتستخدمها إزاي؟',
-    'لو معاك تذكرة سفر ذهاب وعودة لأي زمن في الماضي أو المستقبل، هتروح سنة كام؟',
-    'لو تقدر تبعت رسالة لنفسك وأنت عندك 15 سنة من 5 كلمات بس، هتقوله إيه؟',
-    'إيه أكتر صدفة حلوة حصلتلك في حياتك ومكنتش متوقعها خالص؟',
-    'لو الكهربا قطعت عن العالم كله يومين، هتقضي وقتك إزاي؟'
-  ];
-
   // Icebreaker
   icebreakerBtn.addEventListener('click', () => {
     if (!isChatActive) return;
-    if (isDemoMode) {
-      const q = DEMO_ICEBREAKERS[Math.floor(Math.random() * DEMO_ICEBREAKERS.length)];
-      appendIcebreaker(q);
-      return;
-    }
     sendWs({ type: 'icebreaker_request' });
   });
 
@@ -1558,10 +1429,6 @@
   // Report
   reportBtn.addEventListener('click', () => {
     if (!isChatActive) return;
-    if (isDemoMode) {
-      endChatUI('تم إنهاء وضع المحاكاة.');
-      return;
-    }
     sendWs({ type: 'report' });
   });
 
@@ -1575,11 +1442,7 @@
 
   function handleNextAction() {
     if (!isChatActive) {
-      if (isDemoMode) {
-        startDemoSession();
-      } else {
-        startRealMatchmaking();
-      }
+      startRealMatchmaking();
       return;
     }
 
@@ -1592,13 +1455,9 @@
     }
 
     resetNextConfirm();
-    if (isDemoMode) {
-      startDemoSession();
-    } else {
-      isChatActive = false;
-      sendWs({ type: 'next' });
-      showView('searching');
-    }
+    isChatActive = false;
+    sendWs({ type: 'next' });
+    showView('searching');
   }
 
   nextBtn.addEventListener('click', handleNextAction);
@@ -1611,11 +1470,7 @@
   });
 
   findAnotherBtn.addEventListener('click', () => {
-    if (isDemoMode) {
-      startDemoSession();
-    } else {
-      startRealMatchmaking();
-    }
+    startRealMatchmaking();
   });
 
   backLobbyBtn.addEventListener('click', () => {
