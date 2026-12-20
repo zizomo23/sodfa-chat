@@ -9,6 +9,10 @@ const app = express();
 const server = http.createServer(app);
 
 const PORT = process.env.PORT || 3000;
+const BASE_ONLINE =
+  process.env.BASE_ONLINE !== undefined && process.env.BASE_ONLINE !== ''
+    ? Math.max(0, Number(process.env.BASE_ONLINE) || 0)
+    : 7587;
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const MAX_CONN_PER_IP = Number(process.env.MAX_CONN_PER_IP) || 10;
 // Extra allowed origins for WebSocket (comma separated), e.g. https://sodfa.example.com
@@ -74,7 +78,11 @@ app.use(
 );
 
 app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', online: clients.size });
+  res.json({
+    status: 'ok',
+    online: clients.size,
+    displayedOnline: BASE_ONLINE + clients.size
+  });
 });
 
 const ICEBREAKERS = [
@@ -196,7 +204,7 @@ function sendJson(ws, payload) {
 function broadcastStats() {
   const payload = {
     type: 'stats',
-    online: clients.size,
+    online: BASE_ONLINE + clients.size,
     waiting: waitingQueue.length
   };
   for (const ws of clients.keys()) {
@@ -432,7 +440,7 @@ wss.on('connection', (ws, req) => {
   sendJson(ws, {
     type: 'welcome',
     alias: state.alias,
-    online: clients.size
+    online: BASE_ONLINE + clients.size
   });
   broadcastStats();
 
