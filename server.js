@@ -2,6 +2,7 @@ const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
+const compression = require('compression');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const app = express();
@@ -47,14 +48,30 @@ app.use((_req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-      "font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' ws: wss:; " +
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+      "font-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; " +
       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
   );
   next();
 });
 
-app.use(express.static(path.join(__dirname, 'public')));
+// gzip/brotli-friendly responses: much smaller downloads on slow Wi-Fi
+app.use(compression());
+
+app.use(
+  express.static(path.join(__dirname, 'public'), {
+    etag: true,
+    setHeaders(res, filePath) {
+      if (/\.(woff2|png|ico|svg)$/i.test(filePath)) {
+        // fonts/icons rarely change: let the browser keep them
+        res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+      } else {
+        // html/js/css: always check for a newer version (cheap 304 when unchanged)
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    }
+  })
+);
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', online: clients.size });

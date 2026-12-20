@@ -229,46 +229,38 @@
   }
 
   function syncProfileUI() {
-    // Lobby
-    aliasInput.value = profile.alias;
-    aliasInput.disabled = profile.hideName;
-    hideNameBtn.classList.toggle('active', profile.hideName);
+    // Name: the saved alias is kept even while "no name" is on, so toggling back restores it.
+    const nameShown = profile.hideName ? '' : profile.alias;
+    [aliasInput, modalAliasInput, obAliasInput].forEach((input) => {
+      if (input.value !== nameShown) input.value = nameShown;
+      input.disabled = false;
+      input.placeholder = profile.hideName ? 'هتظهر باسم «مجهول» — اكتب هنا لو عايز اسم' : 'اكتب اسمك هنا...';
+      input.classList.toggle('is-muted', profile.hideName);
+    });
+    [hideNameBtn, modalHideNameBtn, obHideNameBtn].forEach((btn) => {
+      btn.classList.toggle('active', profile.hideName);
+      btn.textContent = profile.hideName ? '✓ بدون اسم' : '🙈 بدون اسم';
+    });
 
-    countrySelect.value = profile.hideCountry ? '' : profile.country;
-    countrySelect.disabled = profile.hideCountry;
-    hideCountryBtn.classList.toggle('active', profile.hideCountry);
+    // Country: the list is always usable. Picking a country switches "no country" off by itself.
+    const countryShown = profile.hideCountry ? '' : profile.country;
+    [countrySelect, modalCountrySelect, obCountrySelect].forEach((select) => {
+      if (select.value !== countryShown) select.value = countryShown;
+      select.disabled = false;
+      select.classList.toggle('is-muted', profile.hideCountry);
+    });
+    [hideCountryBtn, modalHideCountryBtn, obHideCountryBtn].forEach((btn) => {
+      btn.classList.toggle('active', profile.hideCountry);
+      btn.textContent = profile.hideCountry ? '✓ بدون بلد' : '🌍 بدون بلد';
+    });
 
-    lobbyGenderPills.forEach((pill) => {
-      pill.classList.toggle('active', pill.dataset.gender === profile.gender);
+    [lobbyGenderPills, modalGenderPills, obGenderPills].forEach((pills) => {
+      pills.forEach((pill) => {
+        pill.classList.toggle('active', pill.dataset.gender === profile.gender);
+      });
     });
     renderAvatarPreview(lobbyAvatarPreview, lobbyAvatarClear, profile.avatar);
-
-    // Modal
-    modalAliasInput.value = profile.alias;
-    modalAliasInput.disabled = profile.hideName;
-    modalHideNameBtn.classList.toggle('active', profile.hideName);
-
-    modalCountrySelect.value = profile.hideCountry ? '' : profile.country;
-    modalCountrySelect.disabled = profile.hideCountry;
-    modalHideCountryBtn.classList.toggle('active', profile.hideCountry);
-
-    modalGenderPills.forEach((pill) => {
-      pill.classList.toggle('active', pill.dataset.gender === profile.gender);
-    });
     renderAvatarPreview(modalAvatarPreview, modalAvatarClear, profile.avatar);
-
-    // Onboarding
-    obAliasInput.value = profile.alias;
-    obAliasInput.disabled = profile.hideName;
-    obHideNameBtn.classList.toggle('active', profile.hideName);
-
-    obCountrySelect.value = profile.hideCountry ? '' : profile.country;
-    obCountrySelect.disabled = profile.hideCountry;
-    obHideCountryBtn.classList.toggle('active', profile.hideCountry);
-
-    obGenderPills.forEach((pill) => {
-      pill.classList.toggle('active', pill.dataset.gender === profile.gender);
-    });
     renderAvatarPreview(obAvatarPreview, obAvatarClear, profile.avatar);
 
     // Header summary
@@ -281,6 +273,19 @@
   }
 
   syncProfileUI();
+
+  // Phones: shorter placeholder + app height that follows the on-screen keyboard
+  if (window.matchMedia('(pointer: coarse)').matches) {
+    messageInput.placeholder = 'اكتب رسالتك...';
+  }
+  if (window.visualViewport) {
+    const applyViewportHeight = () => {
+      document.documentElement.style.setProperty('--app-h', `${Math.round(window.visualViewport.height)}px`);
+      window.scrollTo(0, 0);
+    };
+    window.visualViewport.addEventListener('resize', applyViewportHeight);
+    applyViewportHeight();
+  }
 
   // Onboarding Wizard Logic
   let obCurrentStep = 0;
@@ -338,6 +343,7 @@
 
   obAliasInput.addEventListener('input', () => {
     profile.alias = obAliasInput.value.slice(0, 24);
+    if (obAliasInput.value.trim()) profile.hideName = false;
     saveProfileToStorage();
     syncProfileUI();
   });
@@ -357,7 +363,6 @@
 
   obHideCountryBtn.addEventListener('click', () => {
     profile.hideCountry = !profile.hideCountry;
-    if (profile.hideCountry) profile.country = '';
     saveProfileToStorage();
     syncProfileUI();
   });
@@ -428,6 +433,7 @@
   // Lobby profile listeners
   aliasInput.addEventListener('input', () => {
     profile.alias = aliasInput.value.slice(0, 24);
+    if (aliasInput.value.trim()) profile.hideName = false;
     saveProfileToStorage();
     syncProfileUI();
   });
@@ -447,9 +453,6 @@
 
   hideCountryBtn.addEventListener('click', () => {
     profile.hideCountry = !profile.hideCountry;
-    if (profile.hideCountry) {
-      profile.country = '';
-    }
     saveProfileToStorage();
     syncProfileUI();
   });
@@ -499,26 +502,54 @@
     }
   });
 
+  let modalStashedAlias = '';
+  let modalStashedCountry = '';
+
+  function setModalHideName(on) {
+    modalHideNameBtn.classList.toggle('active', on);
+    modalHideNameBtn.textContent = on ? '✓ بدون اسم' : '🙈 بدون اسم';
+    modalAliasInput.classList.toggle('is-muted', on);
+    if (on) {
+      if (modalAliasInput.value.trim()) modalStashedAlias = modalAliasInput.value;
+      modalAliasInput.value = '';
+    } else if (!modalAliasInput.value && modalStashedAlias) {
+      modalAliasInput.value = modalStashedAlias;
+    }
+  }
+
+  function setModalHideCountry(on) {
+    modalHideCountryBtn.classList.toggle('active', on);
+    modalHideCountryBtn.textContent = on ? '✓ بدون بلد' : '🌍 بدون بلد';
+    modalCountrySelect.classList.toggle('is-muted', on);
+    if (on) {
+      if (modalCountrySelect.value) modalStashedCountry = modalCountrySelect.value;
+      modalCountrySelect.value = '';
+    } else if (!modalCountrySelect.value && modalStashedCountry) {
+      modalCountrySelect.value = modalStashedCountry;
+    }
+  }
+
+  openProfileBtn.addEventListener('click', () => {
+    modalStashedAlias = profile.alias;
+    modalStashedCountry = profile.country;
+  });
+
   modalHideNameBtn.addEventListener('click', () => {
-    const next = !modalHideNameBtn.classList.contains('active');
-    modalHideNameBtn.classList.toggle('active', next);
-    modalAliasInput.disabled = next;
+    setModalHideName(!modalHideNameBtn.classList.contains('active'));
+  });
+
+  modalAliasInput.addEventListener('input', () => {
+    if (modalAliasInput.value.trim() && modalHideNameBtn.classList.contains('active')) {
+      setModalHideName(false);
+    }
   });
 
   modalHideCountryBtn.addEventListener('click', () => {
-    const next = !modalHideCountryBtn.classList.contains('active');
-    modalHideCountryBtn.classList.toggle('active', next);
-    modalCountrySelect.disabled = next;
-    if (next) modalCountrySelect.value = '';
+    setModalHideCountry(!modalHideCountryBtn.classList.contains('active'));
   });
 
   modalCountrySelect.addEventListener('change', () => {
-    if (modalCountrySelect.value) {
-      modalHideCountryBtn.classList.remove('active');
-      modalCountrySelect.disabled = false;
-    } else {
-      modalHideCountryBtn.classList.add('active');
-    }
+    setModalHideCountry(!modalCountrySelect.value);
   });
 
   modalGenderPills.forEach((pill) => {
@@ -548,10 +579,10 @@
 
   saveProfileModalBtn.addEventListener('click', () => {
     const activeGenderPill = document.querySelector('#modal-gender-pills .gender-pill.active');
-    profile.alias = modalAliasInput.value.trim().slice(0, 24);
     profile.hideName = modalHideNameBtn.classList.contains('active');
+    if (!profile.hideName) profile.alias = modalAliasInput.value.trim().slice(0, 24);
     profile.hideCountry = modalHideCountryBtn.classList.contains('active') || !modalCountrySelect.value;
-    profile.country = profile.hideCountry ? '' : modalCountrySelect.value;
+    if (!profile.hideCountry) profile.country = modalCountrySelect.value;
     profile.gender = activeGenderPill ? activeGenderPill.dataset.gender || '' : '';
     if (modalPendingAvatar !== null) {
       profile.avatar = modalPendingAvatar;
@@ -754,14 +785,41 @@
   }
 
   let reconnectDelay = 1000;
+  let pendingMatchmaking = false;
+
+  // Small status banner shown while the server is waking up / reconnecting
+  const connBanner = document.createElement('div');
+  connBanner.className = 'conn-banner hidden';
+  connBanner.setAttribute('role', 'status');
+  document.body.appendChild(connBanner);
+  let connBannerTimer = null;
+
+  function showConnBanner(text, delay = 0) {
+    clearTimeout(connBannerTimer);
+    connBannerTimer = setTimeout(() => {
+      connBanner.textContent = text;
+      connBanner.classList.remove('hidden');
+    }, delay);
+  }
+
+  function hideConnBanner() {
+    clearTimeout(connBannerTimer);
+    connBanner.classList.add('hidden');
+  }
 
   function connectWebSocket() {
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${protocol}//${location.host}`);
+    showConnBanner('جاري الاتصال بالخادم… أول مرة ممكن ياخد حوالي دقيقة ⏳', 2500);
 
     ws.addEventListener('open', () => {
       reconnectDelay = 1000;
+      hideConnBanner();
       sendWs({ type: 'hello', clientId: getClientId() });
+      if (pendingMatchmaking) {
+        pendingMatchmaking = false;
+        startRealMatchmaking();
+      }
     });
 
     ws.addEventListener('message', (event) => {
@@ -777,9 +835,10 @@
     ws.addEventListener('close', () => {
       if (isChatActive && !isDemoMode) {
         endChatUI('انقطع الاتصال بالخادم.');
-      } else if (currentView === 'searching' && !isDemoMode) {
+      } else if (currentView === 'searching' && !isDemoMode && !pendingMatchmaking) {
         showView('lobby');
       }
+      showConnBanner('انقطع الاتصال.. بنحاول نرجّعه ⏳', 800);
       setTimeout(connectWebSocket, reconnectDelay);
       reconnectDelay = Math.min(reconnectDelay * 2, 15000);
     });
@@ -1277,6 +1336,14 @@
   // Actions
   function startRealMatchmaking() {
     isDemoMode = false;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      // Server still waking up: show the searching screen and start as soon as we're connected.
+      pendingMatchmaking = true;
+      renderSearchingTags();
+      showView('searching');
+      showConnBanner('بنصحّي السيرفر.. ثواني ونبدأ البحث ⏳', 0);
+      return;
+    }
     sendWs({
       type: 'find_match',
       alias: profile.alias,
@@ -1314,6 +1381,7 @@
   });
 
   cancelSearchBtn.addEventListener('click', () => {
+    pendingMatchmaking = false;
     sendWs({ type: 'cancel_search' });
     showView('lobby');
   });
