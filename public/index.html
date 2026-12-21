@@ -47,6 +47,16 @@
           <strong id="online-count">1</strong>
         </div>
 
+        <button id="friends-btn" class="icon-btn friends-btn" type="button" title="أصدقائي" aria-label="أصدقائي">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+          <span id="friends-badge" class="friends-badge hidden">0</span>
+        </button>
+
         <button id="sound-toggle" class="icon-btn" type="button" title="تفعيل/كتم الصوت" aria-label="تبديل الصوت">
           <svg id="sound-icon-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
@@ -330,6 +340,7 @@
                   <strong id="partner-alias">مجهول</strong>
                   <span id="partner-meta-badges" class="partner-meta-badges"></span>
                   <span id="chat-status-badge" class="status-badge live">متصل</span>
+                  <button id="friend-add-btn" type="button" class="friend-chip hidden">➕ صديق</button>
                 </div>
                 <div id="common-interests-bar" class="common-interests"></div>
               </div>
@@ -359,63 +370,9 @@
             </div>
           </div>
 
-          <!-- Interactive 2-Player Games Drawer -->
-          <div id="games-panel" class="games-panel hidden">
-            <div class="games-header">
-              <div class="games-tabs">
-                <button type="button" class="game-tab active" data-game="xo">❌⭕ إكس أو</button>
-                <button type="button" class="game-tab" data-game="rps">✊✋✌️ حجر ورقة مقص</button>
-                <button type="button" class="game-tab" data-game="tod">🔥 صراحة وتحدي</button>
-              </div>
-              <button id="close-games-btn" type="button" class="close-games-btn" aria-label="إغلاق الألعاب">×</button>
-            </div>
-
-            <!-- Game 1: XO -->
-            <div id="game-xo" class="game-pane active">
-              <div class="xo-layout">
-                <div class="xo-board" id="xo-board">
-                  <button type="button" class="xo-cell" data-index="0"></button>
-                  <button type="button" class="xo-cell" data-index="1"></button>
-                  <button type="button" class="xo-cell" data-index="2"></button>
-                  <button type="button" class="xo-cell" data-index="3"></button>
-                  <button type="button" class="xo-cell" data-index="4"></button>
-                  <button type="button" class="xo-cell" data-index="5"></button>
-                  <button type="button" class="xo-cell" data-index="6"></button>
-                  <button type="button" class="xo-cell" data-index="7"></button>
-                  <button type="button" class="xo-cell" data-index="8"></button>
-                </div>
-                <div class="xo-sidebar">
-                  <div class="xo-status" id="xo-status">دورك (X)</div>
-                  <div class="xo-symbol-info" id="xo-symbol-info">أنت تلعب بـ X</div>
-                  <button id="xo-reset-btn" type="button" class="secondary-btn small-btn">جولة جديدة</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Game 2: Rock Paper Scissors -->
-            <div id="game-rps" class="game-pane">
-              <div class="rps-wrap">
-                <div id="rps-status" class="rps-status">اختر حركتك السرية الآن:</div>
-                <div class="rps-choices">
-                  <button type="button" class="rps-btn" data-choice="rock">🪨<span>حجر</span></button>
-                  <button type="button" class="rps-btn" data-choice="paper">📄<span>ورقة</span></button>
-                  <button type="button" class="rps-btn" data-choice="scissors">✂️<span>مقص</span></button>
-                </div>
-                <div id="rps-result" class="rps-result hidden"></div>
-              </div>
-            </div>
-
-            <!-- Game 3: Truth or Dare -->
-            <div id="game-tod" class="game-pane">
-              <div class="tod-wrap">
-                <p class="tod-desc">اختر سؤال صراحة أو تحدي ليظهر لكما في المحادثة فوراً!</p>
-                <div class="tod-actions">
-                  <button id="tod-truth-btn" type="button" class="primary-btn small">💬 سؤال صراحة</button>
-                  <button id="tod-dare-btn" type="button" class="secondary-btn">🔥 تحدي سريع</button>
-                </div>
-              </div>
-            </div>
-          </div>
+          <!-- Games: hub (pick a game) + stage (the live game) -->
+          <div id="game-hub" class="game-hub hidden"></div>
+          <div id="game-stage" class="game-stage hidden"></div>
 
           <!-- Messages Stream -->
           <div id="messages-area" class="messages-area" aria-live="polite"></div>
@@ -429,6 +386,7 @@
 
           <!-- Chat Footer / Composer -->
           <div id="composer-wrap" class="composer-wrap">
+            <div id="emoji-panel" class="emoji-panel hidden"></div>
             <form id="chat-form" class="chat-form">
               <input id="chat-image-input" type="file" accept="image/*" class="hidden" />
               <button id="attach-image-btn" type="button" class="attach-btn" title="إرسال صورة في الشات" aria-label="إرسال صورة">
@@ -438,6 +396,7 @@
                   <polyline points="21 15 16 10 5 21"></polyline>
                 </svg>
               </button>
+              <button id="emoji-btn" type="button" class="attach-btn emoji-btn" title="إيموجي" aria-label="إيموجي">😊</button>
               <textarea
                 id="message-input"
                 rows="1"
@@ -445,13 +404,33 @@
                 placeholder="اكتب رسالتك هنا أو الصق صورة... (Enter للإرسال)"
                 autocomplete="off"
               ></textarea>
-              <button id="send-btn" type="submit" class="send-btn" aria-label="إرسال">
+              <button id="send-btn" type="submit" class="send-btn mic-mode" aria-label="إرسال">
+                <svg class="icon-send" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="22" y1="2" x2="11" y2="13"></line>
+                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                </svg>
+                <svg class="icon-mic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                  <line x1="12" y1="19" x2="12" y2="23"></line>
+                  <line x1="8" y1="23" x2="16" y2="23"></line>
+                </svg>
+              </button>
+            </form>
+            <div id="rec-bar" class="rec-bar hidden">
+              <button id="rec-cancel" type="button" class="rec-cancel" aria-label="إلغاء التسجيل" title="إلغاء">🗑️</button>
+              <div class="rec-info">
+                <span class="rec-dot"></span>
+                <strong id="rec-time">0:00</strong>
+                <div class="rec-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
+              <button id="rec-send" type="button" class="send-btn" aria-label="إرسال التسجيل" title="إرسال">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <line x1="22" y1="2" x2="11" y2="13"></line>
                   <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
                 </svg>
               </button>
-            </form>
+            </div>
           </div>
 
           <!-- Ended Bar (shown when partner leaves) -->
@@ -538,11 +517,29 @@
     </div>
   </div>
 
+  <!-- Friends -->
+  <div id="friends-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="friends-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="friends-title">أصدقائي</h3>
+        <button id="close-friends-modal" type="button" class="close-games-btn" aria-label="إغلاق">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="friends-note">قائمتك خاصة بيك ومحدش يقدر يشوفها. الرسائل مبتتحفظش، والصديق بيظهر ليك لما يكون متصل.</p>
+        <div id="friends-list" class="friends-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="banner-stack" class="banner-stack" aria-live="polite"></div>
+
   <!-- Image Lightbox -->
   <div id="image-lightbox" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="عرض الصورة">
     <img id="lightbox-img" class="lightbox-img" src="" alt="صورة مكبرة" />
   </div>
 
-  <script src="/app.js"></script>
+  <script src="/app.js" defer></script>
+  <script src="/games.js" defer></script>
+  <script src="/extras.js" defer></script>
 </body>
 </html>

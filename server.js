@@ -1,18 +1,16 @@
 const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
+const fs = require('fs');
 const express = require('express');
 const compression = require('compression');
+const { GAME_IDS, createGame, actGame, viewGame } = require('./games');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const app = express();
 const server = http.createServer(app);
 
 const PORT = process.env.PORT || 3000;
-const BASE_ONLINE =
-  process.env.BASE_ONLINE !== undefined && process.env.BASE_ONLINE !== ''
-    ? Math.max(0, Number(process.env.BASE_ONLINE) || 0)
-    : 7587;
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const MAX_CONN_PER_IP = Number(process.env.MAX_CONN_PER_IP) || 10;
 // Extra allowed origins for WebSocket (comma separated), e.g. https://sodfa.example.com
@@ -21,8 +19,12 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .map((o) => o.trim())
   .filter(Boolean);
 
+const GAME_INVITE_LIMIT = Number(process.env.GAME_INVITE_LIMIT) || 8;
 const MAX_IMAGE_CHARS = 1500000;
 const MAX_AVATAR_CHARS = 150000;
+const MAX_AUDIO_CHARS = 1400000;
+const AUDIO_RE =
+  /^data:audio\/(?:webm|ogg|mp4|mpeg|aac|x-m4a|wav)(?:;codecs=[A-Za-z0-9.,=-]+)?;base64,[A-Za-z0-9+/=]+$/;
 const IMAGE_RE = /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 const wss = new WebSocketServer({
@@ -53,7 +55,7 @@ app.use((_req, res, next) => {
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-      "font-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; " +
+      "font-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' ws: wss:; " +
       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
   );
   next();
@@ -62,15 +64,41 @@ app.use((_req, res, next) => {
 // gzip/brotli-friendly responses: much smaller downloads on slow Wi-Fi
 app.use(compression());
 
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+// Cache-busting: /app.js?v=<hash> can be cached for a year, a new deploy changes the hash automatically.
+function assetVersion(file) {
+  try {
+    return crypto.createHash('md5').update(fs.readFileSync(path.join(PUBLIC_DIR, file))).digest('hex').slice(0, 8);
+  } catch {
+    return '0';
+  }
+}
+
+const indexHtml = (() => {
+  let html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+  for (const f of ['styles.css', 'app.js', 'games.js', 'extras.js']) {
+    html = html.split(`"/${f}"`).join(`"/${f}?v=${assetVersion(f)}"`);
+  }
+  return html;
+})();
+
+app.get(['/', '/index.html'], (_req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.send(indexHtml);
+});
+
 app.use(
-  express.static(path.join(__dirname, 'public'), {
+  express.static(PUBLIC_DIR, {
     etag: true,
+    index: false,
     setHeaders(res, filePath) {
       if (/\.(woff2|png|ico|svg)$/i.test(filePath)) {
-        // fonts/icons rarely change: let the browser keep them
         res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+      } else if (res.req && res.req.query && res.req.query.v) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       } else {
-        // html/js/css: always check for a newer version (cheap 304 when unchanged)
         res.setHeader('Cache-Control', 'no-cache');
       }
     }
@@ -78,11 +106,7 @@ app.use(
 );
 
 app.get('/health', (_req, res) => {
-  res.json({
-    status: 'ok',
-    online: clients.size,
-    displayedOnline: BASE_ONLINE + clients.size
-  });
+  res.json({ status: 'ok', online: clients.size });
 });
 
 const ICEBREAKERS = [
@@ -108,22 +132,6 @@ const ICEBREAKERS = [
   'إيه الصفة اللي بتخليك ترتاح لأي شخص غريب من أول كلام معاه؟',
   'لو الكهربا قطعت عن العالم كله يومين، هتقضي وقتك إزاي؟',
   'إيه الحلم اللي لسه مكسوف تحكيه للناس بس نفسك تحققه؟'
-];
-
-const TRUTH_PROMPTS = [
-  'صراحة: إيه أكتر موقف محرج حصلك ومبتنساهوش؟',
-  'صراحة: لو تقدر تغير قرار واحد خدته السنة اللي فاتت، هيكون إيه؟',
-  'صراحة: إيه أكتر صفة بتعجبك في الشخص اللي قدامك؟',
-  'صراحة: هل في حلم قديم نفسك ترجع تحققه؟',
-  'صراحة: إيه الحاجة اللي بتخليك تبتسم حتى لو يومك صعب؟'
-];
-
-const DARE_PROMPTS = [
-  'تحدي: اكتب رسالة مدح لطيفة للغريب اللي بتكلمه دلوقتي من 5 كلمات على الأقل!',
-  'تحدي: احكي نكتة أو موقف مضحك في سطرين!',
-  'تحدي: أوصف مودك دلوقتي باستخدام 3 إيموجيز بس!',
-  'تحدي: قول اسم أكتر أكلة بتحبها واعترف بتاكلها إزاي!',
-  'تحدي: رشح أغنية أو فيلم للطرف التاني وقوله ليه يتابعه!'
 ];
 
 /** @type {Map<WebSocket, { id: string, alias: string, country: string, gender: string, interests: string[], partner: WebSocket | null, searching: boolean, queuedAt: number, blockedIds: Set<string>, lastMsgTime: number, msgCountWindow: number, isAlive: boolean, rpsChoice: string | null }>} */
@@ -175,22 +183,6 @@ function isBanned(clientId) {
   return true;
 }
 
-function checkWinner(board) {
-  const lines = [
-    [0, 1, 2], [3, 4, 5], [6, 7, 8],
-    [0, 3, 6], [1, 4, 7], [2, 5, 8],
-    [0, 4, 8], [2, 4, 6]
-  ];
-  for (const [a, b, c] of lines) {
-    if (board[a] && board[a] === board[b] && board[a] === board[c]) return board[a];
-  }
-  return board.every(Boolean) ? 'draw' : null;
-}
-
-function newXoGame() {
-  return { board: Array(9).fill(''), turn: 'X', over: false };
-}
-
 function randomFrom(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
@@ -204,7 +196,7 @@ function sendJson(ws, payload) {
 function broadcastStats() {
   const payload = {
     type: 'stats',
-    online: BASE_ONLINE + clients.size,
+    online: clients.size,
     waiting: waitingQueue.length
   };
   for (const ws of clients.keys()) {
@@ -237,6 +229,15 @@ function sanitizeAvatar(raw) {
   if (typeof raw !== 'string') return '';
   if (raw.length > MAX_AVATAR_CHARS) return '';
   return IMAGE_RE.test(raw) ? raw : '';
+}
+
+function sanitizeAudio(raw) {
+  if (typeof raw !== 'string' || raw.length > MAX_AUDIO_CHARS) return '';
+  return AUDIO_RE.test(raw) ? raw : '';
+}
+
+function publicId(secret) {
+  return crypto.createHash('sha256').update(`sodfa:${secret}`).digest('hex').slice(0, 32);
 }
 
 function sanitizeImage(raw) {
@@ -274,15 +275,16 @@ function endPartnership(ws, reason = 'ended') {
   const partnerWs = state.partner;
   const partnerState = clients.get(partnerWs);
 
+  clearGame(state.pair);
   state.partner = null;
-  state.rpsChoice = null;
-  state.xo = null;
+  state.pair = null;
   if (partnerState) {
     partnerState.partner = null;
-    partnerState.rpsChoice = null;
-    partnerState.xo = null;
+    partnerState.pair = null;
     sendJson(partnerWs, { type: 'partner_left', reason });
   }
+  refreshPresence(ws);
+  refreshPresence(partnerWs);
 }
 
 function registerReport(targetId, reporterId) {
@@ -335,72 +337,151 @@ function tryMatch(ws) {
     return false;
   }
 
-  const partnerState = clients.get(bestCandidate);
-  removeFromQueue(ws);
-  removeFromQueue(bestCandidate);
-
-  state.searching = false;
-  partnerState.searching = false;
-  state.partner = bestCandidate;
-  partnerState.partner = ws;
-  state.rpsChoice = null;
-  partnerState.rpsChoice = null;
-  const game = newXoGame();
-  state.xo = game;
-  partnerState.xo = game;
-
-  state.xoSymbol = 'X';
-  partnerState.xoSymbol = 'O';
-
-  const icebreaker = randomFrom(ICEBREAKERS);
-
-  sendJson(ws, {
-    type: 'matched',
-    partnerAlias: partnerState.alias,
-    partnerCountry: partnerState.country,
-    partnerGender: partnerState.gender,
-    partnerAvatar: partnerState.avatar,
-    commonInterests: bestCommon,
-    icebreaker,
-    xoSymbol: 'X'
-  });
-
-  sendJson(bestCandidate, {
-    type: 'matched',
-    partnerAlias: state.alias,
-    partnerCountry: state.country,
-    partnerGender: state.gender,
-    partnerAvatar: state.avatar,
-    commonInterests: bestCommon,
-    icebreaker,
-    xoSymbol: 'O'
-  });
-
-  broadcastStats();
+  pairUp(ws, bestCandidate, { common: bestCommon, icebreaker: randomFrom(ICEBREAKERS) });
   return true;
 }
 
-function resolveRps(wsA, stateA, wsB, stateB) {
-  const a = stateA.rpsChoice;
-  const b = stateB.rpsChoice;
-  if (!a || !b) return;
+function pairUp(wsA, wsB, { common = [], icebreaker = '', friend = false } = {}) {
+  const a = clients.get(wsA);
+  const b = clients.get(wsB);
+  removeFromQueue(wsA);
+  removeFromQueue(wsB);
+  a.searching = false;
+  b.searching = false;
+  a.directInvite = null;
+  b.directInvite = null;
+  a.partner = wsB;
+  b.partner = wsA;
+  const pair = { players: [wsA, wsB], game: null, friendReq: null };
+  a.pair = pair;
+  b.pair = pair;
 
-  stateA.rpsChoice = null;
-  stateB.rpsChoice = null;
+  const payload = (other) => ({
+    type: 'matched',
+    partnerAlias: other.alias,
+    partnerCountry: other.country,
+    partnerGender: other.gender,
+    partnerAvatar: other.avatar,
+    commonInterests: common,
+    icebreaker,
+    friend,
+    partnerId: friend ? other.clientId : ''
+  });
+  sendJson(wsA, payload(b));
+  sendJson(wsB, payload(a));
 
-  let outcomeA = 'draw';
-  let outcomeB = 'draw';
-  if (a !== b) {
-    const aWins =
-      (a === 'rock' && b === 'scissors') ||
-      (a === 'paper' && b === 'rock') ||
-      (a === 'scissors' && b === 'paper');
-    outcomeA = aWins ? 'win' : 'lose';
-    outcomeB = aWins ? 'lose' : 'win';
+  refreshPresence(wsA);
+  refreshPresence(wsB);
+  broadcastStats();
+}
+
+/* ---------------- games (invite -> accept -> play) ---------------- */
+
+function sendBoth(pair, payload) {
+  for (const w of pair.players) sendJson(w, payload);
+}
+
+function clearGame(pair) {
+  if (!pair || !pair.game) return;
+  const game = pair.game;
+  clearTimeout(game.expire);
+  for (const t of game.timers) clearTimeout(t);
+  game.timers.clear();
+  pair.game = null;
+}
+
+function broadcastGame(pair) {
+  const game = pair.game;
+  if (!game || game.status !== 'active') return;
+  const now = Date.now();
+  game.players.forEach((w, slot) => {
+    sendJson(w, { type: 'game_state', game: game.type, view: viewGame(game.g, slot, now) });
+  });
+}
+
+function scheduleGameDelays(pair) {
+  const game = pair.game;
+  if (!game || game.status !== 'active') return;
+  for (const d of game.g.delays.splice(0)) {
+    const timer = setTimeout(() => {
+      game.timers.delete(timer);
+      if (pair.game !== game) return;
+      const changed = actGame(game.g, -1, d.a, Date.now());
+      scheduleGameDelays(pair);
+      if (changed) broadcastGame(pair);
+    }, d.ms);
+    game.timers.add(timer);
   }
+}
 
-  sendJson(wsA, { type: 'rps_result', yourChoice: a, partnerChoice: b, outcome: outcomeA });
-  sendJson(wsB, { type: 'rps_result', yourChoice: b, partnerChoice: a, outcome: outcomeB });
+function sanitizeAction(a) {
+  const out = { t: '' };
+  if (!a || typeof a !== 'object') return out;
+  out.t = typeof a.t === 'string' ? a.t.slice(0, 12) : '';
+  for (const k of ['i', 'c', 'n']) if (typeof a[k] === 'number') out[k] = a[k];
+  if (typeof a.c === 'string') out.c = a.c.slice(0, 10);
+  if (typeof a.l === 'string') out.l = a.l.slice(0, 2);
+  if (typeof a.kind === 'string') out.kind = a.kind.slice(0, 8);
+  return out;
+}
+
+/* ---------------- friends (private presence only) ---------------- */
+
+/** public id -> sockets */
+const byPublicId = new Map();
+
+function setPublicId(ws, state, id) {
+  if (state.clientId && byPublicId.has(state.clientId)) {
+    byPublicId.get(state.clientId).delete(ws);
+  }
+  state.clientId = id;
+  if (!byPublicId.has(id)) byPublicId.set(id, new Set());
+  byPublicId.get(id).add(ws);
+}
+
+/** An online socket for this friend id that also lists me as a friend (mutual), else null. */
+function findMutualFriend(state, friendId) {
+  const set = byPublicId.get(friendId);
+  if (!set) return null;
+  for (const w of set) {
+    const st = clients.get(w);
+    if (st && w.readyState === WebSocket.OPEN && st.friendIds.has(state.clientId)) return w;
+  }
+  return null;
+}
+
+function refreshPresence(ws) {
+  const state = clients.get(ws);
+  if (!state || !state.hello) return;
+  const map = {};
+  for (const id of state.friendIds) {
+    const w = findMutualFriend(state, id);
+    if (w) map[id] = clients.get(w).partner ? 'busy' : 'free';
+  }
+  sendJson(ws, { type: 'friends_online', map });
+  // let my mutual friends see my new status too
+  for (const id of state.friendIds) {
+    const w = findMutualFriend(state, id);
+    if (w && w !== ws) {
+      const st = clients.get(w);
+      const m = {};
+      for (const fid of st.friendIds) {
+        const fw = findMutualFriend(st, fid);
+        if (fw) m[fid] = clients.get(fw).partner ? 'busy' : 'free';
+      }
+      sendJson(w, { type: 'friends_online', map: m });
+    }
+  }
+}
+
+function acceptFriend(pair) {
+  pair.friendReq = null;
+  const [wa, wb] = pair.players;
+  const a = clients.get(wa);
+  const b = clients.get(wb);
+  if (!a || !b) return;
+  sendJson(wa, { type: 'friend_added', id: b.clientId, alias: b.alias, country: b.country, gender: b.gender });
+  sendJson(wb, { type: 'friend_added', id: a.clientId, alias: a.alias, country: a.country, gender: a.gender });
 }
 
 wss.on('connection', (ws, req) => {
@@ -417,8 +498,10 @@ wss.on('connection', (ws, req) => {
     clientId: '',
     ip,
     limits: {},
-    xo: null,
-    xoSymbol: '',
+    pair: null,
+    hello: false,
+    friendIds: new Set(),
+    directInvite: null,
     alias: 'مجهول',
     country: '',
     gender: '',
@@ -430,8 +513,7 @@ wss.on('connection', (ws, req) => {
     blockedIds: new Set(),
     lastMsgTime: 0,
     msgCountWindow: 0,
-    isAlive: true,
-    rpsChoice: null
+    isAlive: true
   };
 
   state.clientId = state.id;
@@ -440,7 +522,7 @@ wss.on('connection', (ws, req) => {
   sendJson(ws, {
     type: 'welcome',
     alias: state.alias,
-    online: BASE_ONLINE + clients.size
+    online: clients.size
   });
   broadcastStats();
 
@@ -463,7 +545,10 @@ wss.on('connection', (ws, req) => {
 
     switch (data.type) {
       case 'hello': {
-        state.clientId = sanitizeClientId(data.clientId) || state.id;
+        const secret = sanitizeClientId(data.clientId);
+        setPublicId(ws, state, secret ? publicId(secret) : state.id);
+        state.hello = Boolean(secret);
+        sendJson(ws, { type: 'hello_ok', id: state.clientId });
         break;
       }
 
@@ -525,13 +610,15 @@ wss.on('connection', (ws, req) => {
         if (!state.partner || state.partner.readyState !== WebSocket.OPEN) return;
         const text = typeof data.text === 'string' ? data.text.trim() : '';
         const image = sanitizeImage(data.image);
+        const audio = sanitizeAudio(data.audio);
+        const duration = audio ? Math.max(0, Math.min(120, Math.round(Number(data.duration) || 0))) : 0;
 
-        if (!text && !image) return;
+        if (!text && !image && !audio) return;
         if (text.length > 1000) {
           sendJson(ws, { type: 'system_notice', text: 'الرسالة طويلة جداً (الحد 1000 حرف).' });
           return;
         }
-        if (!allow(state, 'msg', 8, 10000) || (image && !allow(state, 'img', 4, 30000))) {
+        if (!allow(state, 'msg', 8, 10000) || (image && !allow(state, 'img', 4, 30000)) || (audio && !allow(state, 'voice', 6, 30000))) {
           sendJson(ws, { type: 'system_notice', text: 'مهلاً! ترسل الرسائل بسرعة كبيرة.' });
           return;
         }
@@ -540,6 +627,8 @@ wss.on('connection', (ws, req) => {
           type: 'message',
           text,
           image,
+          audio,
+          duration,
           timestamp: Date.now()
         });
         break;
@@ -564,63 +653,173 @@ wss.on('connection', (ws, req) => {
         break;
       }
 
-      case 'xo_move': {
-        if (!state.partner || state.partner.readyState !== WebSocket.OPEN) return;
-        if (!state.xo || !allow(state, 'game', 30, 10000)) return;
-        const index = Number(data.index);
-        if (!Number.isInteger(index) || index < 0 || index > 8) return;
-
-        const mySymbol = state.xoSymbol;
-        const game = state.xo;
-        if (game.over || game.turn !== mySymbol || game.board[index]) return;
-
-        game.board[index] = mySymbol;
-        const result = checkWinner(game.board);
-        if (result) {
-          game.over = true;
-        } else {
-          game.turn = mySymbol === 'X' ? 'O' : 'X';
+      /* ---- games: invite -> accept -> both open ---- */
+      case 'game_invite': {
+        const pair = state.pair;
+        if (!pair || !state.partner || state.partner.readyState !== WebSocket.OPEN) return;
+        if (!allow(state, 'ginv', GAME_INVITE_LIMIT, 30000)) return;
+        if (!GAME_IDS.includes(data.game)) return;
+        if (pair.game) {
+          sendJson(ws, { type: 'system_notice', text: 'في لعبة شغالة بالفعل. اخرجوا منها الأول.' });
+          return;
         }
-        sendJson(state.partner, { type: 'xo_move', index });
+        const game = { status: 'pending', type: data.game, players: [ws, state.partner], g: null, timers: new Set(), expire: null };
+        game.expire = setTimeout(() => {
+          if (pair.game === game && game.status === 'pending') {
+            clearGame(pair);
+            sendBoth(pair, { type: 'game_expired' });
+          }
+        }, 60000);
+        pair.game = game;
+        sendJson(ws, { type: 'game_pending', game: game.type });
+        sendJson(state.partner, { type: 'game_invite', game: game.type });
         break;
       }
 
-      case 'xo_reset': {
-        if (!state.partner || state.partner.readyState !== WebSocket.OPEN) return;
-        if (!state.xo || !allow(state, 'game', 30, 10000)) return;
-        const fresh = newXoGame();
-        state.xo.board = fresh.board;
-        state.xo.turn = fresh.turn;
-        state.xo.over = false;
-        sendJson(state.partner, { type: 'xo_reset' });
+      case 'game_cancel': {
+        const pair = state.pair;
+        const game = pair && pair.game;
+        if (!game || game.status !== 'pending' || game.players[0] !== ws) return;
+        clearGame(pair);
+        sendBoth(pair, { type: 'game_cancelled' });
         break;
       }
 
-      case 'rps_choice': {
-        if (!state.partner || state.partner.readyState !== WebSocket.OPEN) return;
-        if (!allow(state, 'game', 30, 10000)) return;
-        const choice = data.choice;
-        if (!['rock', 'paper', 'scissors'].includes(choice)) return;
+      case 'game_respond': {
+        const pair = state.pair;
+        const game = pair && pair.game;
+        if (!game || game.status !== 'pending' || game.players[1] !== ws) return;
+        if (!data.accept) {
+          clearGame(pair);
+          sendJson(game.players[0], { type: 'game_declined' });
+          sendJson(ws, { type: 'game_cancelled' });
+          return;
+        }
+        clearTimeout(game.expire);
+        game.status = 'active';
+        game.g = createGame(game.type, Date.now());
+        game.players.forEach((w, slot) => {
+          sendJson(w, { type: 'game_started', game: game.type, slot, view: viewGame(game.g, slot, Date.now()) });
+        });
+        scheduleGameDelays(pair);
+        break;
+      }
 
-        state.rpsChoice = choice;
-        const partnerState = clients.get(state.partner);
-        if (!partnerState) return;
+      case 'game_action': {
+        const pair = state.pair;
+        const game = pair && pair.game;
+        if (!game || game.status !== 'active') return;
+        if (!allow(state, 'gact', 80, 10000)) return;
+        const slot = game.players.indexOf(ws);
+        if (slot === -1) return;
+        const changed = actGame(game.g, slot, sanitizeAction(data.a), Date.now());
+        scheduleGameDelays(pair);
+        if (changed) broadcastGame(pair);
+        break;
+      }
 
-        if (partnerState.rpsChoice) {
-          resolveRps(ws, state, state.partner, partnerState);
+      case 'game_exit': {
+        const pair = state.pair;
+        const game = pair && pair.game;
+        if (!game) return;
+        const wasPending = game.status === 'pending';
+        const amInviter = game.players[0] === ws;
+        clearGame(pair);
+        if (wasPending && !amInviter) {
+          sendJson(game.players[0], { type: 'game_declined' });
+          sendJson(ws, { type: 'game_cancelled' });
+        } else if (wasPending) {
+          sendBoth(pair, { type: 'game_cancelled' });
         } else {
-          sendJson(state.partner, { type: 'rps_partner_ready' });
+          sendJson(ws, { type: 'game_ended', by: 'me' });
+          sendJson(state.partner, { type: 'game_ended', by: 'partner' });
         }
         break;
       }
 
-      case 'truth_or_dare': {
-        if (!state.partner || state.partner.readyState !== WebSocket.OPEN) return;
-        if (!allow(state, 'tod', 4, 15000)) return;
-        const mode = data.mode === 'dare' ? 'dare' : 'truth';
-        const prompt = mode === 'dare' ? randomFrom(DARE_PROMPTS) : randomFrom(TRUTH_PROMPTS);
-        sendJson(ws, { type: 'game_prompt', mode, text: prompt, sender: 'me' });
-        sendJson(state.partner, { type: 'game_prompt', mode, text: prompt, sender: 'partner' });
+      /* ---- friends ---- */
+      case 'friends_sync': {
+        if (!state.hello || !allow(state, 'fsync', 10, 60000)) return;
+        const ids = Array.isArray(data.ids) ? data.ids : [];
+        state.friendIds = new Set(ids.filter((x) => typeof x === 'string' && /^[a-f0-9]{32}$/.test(x)).slice(0, 200));
+        refreshPresence(ws);
+        break;
+      }
+
+      case 'friend_request': {
+        const pair = state.pair;
+        const pState = state.partner && clients.get(state.partner);
+        if (!pair || !pState || !state.hello || !pState.hello) {
+          sendJson(ws, { type: 'system_notice', text: 'تعذر إرسال طلب الصداقة الآن.' });
+          return;
+        }
+        if (!allow(state, 'freq', 4, 60000)) return;
+        if (state.friendIds.has(pState.clientId) && pState.friendIds.has(state.clientId)) {
+          sendJson(ws, { type: 'system_notice', text: 'أنتم أصدقاء بالفعل.' });
+          return;
+        }
+        if (pair.friendReq) {
+          if (pair.friendReq.from === state.partner) {
+            acceptFriend(pair); // both asked each other
+          } else {
+            sendJson(ws, { type: 'system_notice', text: 'طلبك مرسل بالفعل، استنى رد الطرف التاني.' });
+          }
+          return;
+        }
+        pair.friendReq = { from: ws };
+        sendJson(ws, { type: 'friend_request_sent' });
+        sendJson(state.partner, { type: 'friend_request_in', name: state.alias });
+        break;
+      }
+
+      case 'friend_respond': {
+        const pair = state.pair;
+        if (!pair || !pair.friendReq || pair.friendReq.from !== state.partner) return;
+        if (data.accept) {
+          acceptFriend(pair);
+        } else {
+          sendJson(pair.friendReq.from, { type: 'friend_declined' });
+          pair.friendReq = null;
+        }
+        break;
+      }
+
+      case 'friend_chat': {
+        if (!state.hello || state.partner || !allow(state, 'fchat', 8, 60000)) return;
+        const target = typeof data.id === 'string' ? findMutualFriend(state, data.id) : null;
+        if (!target) {
+          sendJson(ws, { type: 'friend_chat_unavailable', reason: 'offline' });
+          return;
+        }
+        if (clients.get(target).partner) {
+          sendJson(ws, { type: 'friend_chat_unavailable', reason: 'busy' });
+          return;
+        }
+        state.directInvite = { to: target, at: Date.now() };
+        sendJson(target, { type: 'friend_chat_invite', id: state.clientId, name: state.alias });
+        sendJson(ws, { type: 'friend_chat_sent' });
+        break;
+      }
+
+      case 'friend_chat_respond': {
+        if (!state.hello || typeof data.id !== 'string') return;
+        const inviterWs = findMutualFriend(state, data.id);
+        const inviter = inviterWs && clients.get(inviterWs);
+        if (!inviter || !inviter.directInvite || inviter.directInvite.to !== ws || Date.now() - inviter.directInvite.at > 60000) {
+          sendJson(ws, { type: 'friend_chat_unavailable', reason: 'expired' });
+          return;
+        }
+        inviter.directInvite = null;
+        if (!data.accept) {
+          sendJson(inviterWs, { type: 'friend_chat_declined', name: state.alias });
+          return;
+        }
+        if (state.partner || inviter.partner) {
+          sendJson(ws, { type: 'friend_chat_unavailable', reason: 'busy' });
+          sendJson(inviterWs, { type: 'friend_chat_unavailable', reason: 'busy' });
+          return;
+        }
+        pairUp(inviterWs, ws, { friend: true });
         break;
       }
 
@@ -674,9 +873,20 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    const friendSockets = [];
+    for (const id of state.friendIds) {
+      const w = findMutualFriend(state, id);
+      if (w) friendSockets.push(w);
+    }
     endPartnership(ws, 'disconnected');
     removeFromQueue(ws);
     clients.delete(ws);
+    const pubSet = byPublicId.get(state.clientId);
+    if (pubSet) {
+      pubSet.delete(ws);
+      if (pubSet.size === 0) byPublicId.delete(state.clientId);
+    }
+    friendSockets.forEach(refreshPresence);
     const n = (ipCounts.get(state.ip) || 1) - 1;
     if (n <= 0) ipCounts.delete(state.ip);
     else ipCounts.set(state.ip, n);

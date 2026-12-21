@@ -83,15 +83,6 @@
   const partnerMetaBadges = document.getElementById('partner-meta-badges');
   const chatStatusBadge = document.getElementById('chat-status-badge');
   const commonInterestsBar = document.getElementById('common-interests-bar');
-  const gamesToggleBtn = document.getElementById('games-toggle-btn');
-  const gamesPanel = document.getElementById('games-panel');
-  const closeGamesBtn = document.getElementById('close-games-btn');
-  const gameTabs = document.querySelectorAll('.game-tab');
-  const gamePanes = {
-    xo: document.getElementById('game-xo'),
-    rps: document.getElementById('game-rps'),
-    tod: document.getElementById('game-tod')
-  };
   const icebreakerBtn = document.getElementById('icebreaker-btn');
   const saveChatBtn = document.getElementById('save-chat-btn');
   const reportBtn = document.getElementById('report-btn');
@@ -109,16 +100,22 @@
   const findAnotherBtn = document.getElementById('find-another-btn');
   const backLobbyBtn = document.getElementById('back-lobby-btn');
 
-  // Game Elements
-  const xoCells = document.querySelectorAll('.xo-cell');
-  const xoStatusEl = document.getElementById('xo-status');
-  const xoSymbolInfoEl = document.getElementById('xo-symbol-info');
-  const xoResetBtn = document.getElementById('xo-reset-btn');
-  const rpsBtns = document.querySelectorAll('.rps-btn');
-  const rpsStatusEl = document.getElementById('rps-status');
-  const rpsResultEl = document.getElementById('rps-result');
-  const todTruthBtn = document.getElementById('tod-truth-btn');
-  const todDareBtn = document.getElementById('tod-dare-btn');
+  // Tiny event bus shared with games.js and extras.js
+  const hooks = {};
+  const Sodfa = (window.Sodfa = {
+    on(type, fn) {
+      (hooks[type] = hooks[type] || []).push(fn);
+    },
+    emit(type, data) {
+      (hooks[type] || []).forEach((fn) => {
+        try {
+          fn(data);
+        } catch (err) {
+          console.error(err);
+        }
+      });
+    }
+  });
 
   // State
   let ws = null;
@@ -134,13 +131,6 @@
   let isTypingSent = false;
   let chatTranscript = [];
   let audioCtx = null;
-
-  // Game State
-  let xoBoard = Array(9).fill('');
-  let xoTurn = 'X';
-  let myXoSymbol = 'X';
-  let xoOver = false;
-  let rpsLocked = false;
 
   // Profile Helpers
   function loadSavedProfile() {
@@ -159,9 +149,25 @@
     }
   }
 
-  function saveProfileToStorage() {
-    localStorage.setItem('sodfa-profile', JSON.stringify(profile));
+  // Typing in a field used to rewrite localStorage on every keystroke: batch the writes
+  let saveTimer = null;
+  function writeProfile() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    try {
+      localStorage.setItem('sodfa-profile', JSON.stringify(profile));
+    } catch {
+      /* storage may be unavailable */
+    }
   }
+  function saveProfileToStorage() {
+    if (saveTimer) return;
+    saveTimer = setTimeout(writeProfile, 250);
+  }
+  window.addEventListener('pagehide', writeProfile);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') writeProfile();
+  });
 
   function renderAvatarPreview(container, clearBtn, avatarUrl) {
     container.innerHTML = '';
@@ -208,6 +214,8 @@
     });
   }
 
+  let renderedAvatar = null;
+
   function syncProfileUI() {
     // Name: the saved alias is kept even while "no name" is on, so toggling back restores it.
     const nameShown = profile.hideName ? '' : profile.alias;
@@ -239,9 +247,13 @@
         pill.classList.toggle('active', pill.dataset.gender === profile.gender);
       });
     });
-    renderAvatarPreview(lobbyAvatarPreview, lobbyAvatarClear, profile.avatar);
-    renderAvatarPreview(modalAvatarPreview, modalAvatarClear, profile.avatar);
-    renderAvatarPreview(obAvatarPreview, obAvatarClear, profile.avatar);
+    // only redraw the avatar previews when the picture actually changed
+    if (renderedAvatar !== profile.avatar) {
+      renderedAvatar = profile.avatar;
+      renderAvatarPreview(lobbyAvatarPreview, lobbyAvatarClear, profile.avatar);
+      renderAvatarPreview(modalAvatarPreview, modalAvatarClear, profile.avatar);
+      renderAvatarPreview(obAvatarPreview, obAvatarClear, profile.avatar);
+    }
 
     // Header summary
     const displayName = profile.hideName || !profile.alias.trim() ? 'مجهول' : profile.alias.trim();
@@ -859,6 +871,11 @@
   }
 
   function handleServerEvent(data) {
+    handleCoreEvent(data);
+    Sodfa.emit(data.type, data);
+  }
+
+  function handleCoreEvent(data) {
     switch (data.type) {
       case 'welcome':
       case 'stats':
@@ -878,14 +895,13 @@
         break;
 
       case 'matched':
-        myXoSymbol = data.xoSymbol || 'X';
         startChatSession(
           data.partnerAlias,
           data.partnerCountry,
           data.partnerGender,
           data.partnerAvatar || '',
           data.commonInterests || [],
-          data.icebreaker
+          data.friend ? '' : data.icebreaker
         );
         break;
 
@@ -901,7 +917,7 @@
 
       case 'message':
         hideTyping();
-        appendMessage('stranger', data.text || '', data.timestamp, data.image || '');
+        appendMessage('stranger', data.text || '', data.timestamp, data.image || '', data.audio ? { url: data.audio, duration: data.duration || 0 } : null);
         playMessageNotification();
         flashTabTitle();
         break;
@@ -919,29 +935,6 @@
       case 'icebreaker':
         appendIcebreaker(data.text);
         playTone(520, 0.1);
-        break;
-
-      case 'xo_move':
-        applyXoMove(data.index, myXoSymbol === 'X' ? 'O' : 'X', false);
-        openGamesPanel('xo');
-        break;
-
-      case 'xo_reset':
-        resetXoBoard(false);
-        break;
-
-      case 'rps_partner_ready':
-        rpsStatusEl.textContent = 'الطرف الآخر اختار حركته! دورك الآن:';
-        openGamesPanel('rps');
-        break;
-
-      case 'rps_result':
-        showRpsResult(data.yourChoice, data.partnerChoice, data.outcome);
-        break;
-
-      case 'game_prompt':
-        appendGameCard(data.mode === 'dare' ? '🔥 تحدي سريع' : '💬 سؤال صراحة', data.text);
-        playTone(540, 0.1);
         break;
 
       case 'system_notice':
@@ -1005,10 +998,6 @@
 
     messagesArea.innerHTML = '';
     hideTyping();
-    gamesPanel.classList.add('hidden');
-    gamesToggleBtn.classList.remove('active');
-    resetXoBoard(false);
-    resetRpsUI();
 
     composerWrap.classList.remove('hidden');
     endedBar.classList.add('hidden');
@@ -1067,7 +1056,7 @@
     scrollToBottom();
   }
 
-  function appendMessage(sender, text, ts, imageUrl = '') {
+  function appendMessage(sender, text, ts, imageUrl = '', audio = null) {
     const row = document.createElement('div');
     row.className = `msg-row ${sender}`;
 
@@ -1078,12 +1067,19 @@
       const img = document.createElement('img');
       img.src = imageUrl;
       img.alt = 'صورة مرسلة';
+      img.loading = 'lazy';
+      img.decoding = 'async';
       img.className = 'chat-img';
       img.addEventListener('click', () => {
         lightboxImg.src = imageUrl;
         imageLightbox.classList.remove('hidden');
       });
       bubble.appendChild(img);
+    }
+
+    if (audio && audio.url) {
+      bubble.classList.add('has-voice');
+      bubble.appendChild(typeof Sodfa.renderAudio === 'function' ? Sodfa.renderAudio(audio.url, audio.duration) : document.createTextNode('🎤 رسالة صوتية'));
     }
 
     if (text) {
@@ -1102,7 +1098,8 @@
     messagesArea.appendChild(row);
 
     const who = sender === 'me' ? 'أنت' : partnerAlias;
-    chatTranscript.push(`[${formatTime(ts)}] ${who}: ${imageUrl ? '[صورة] ' : ''}${text}`);
+    chatTranscript.push(`[${formatTime(ts)}] ${who}: ${imageUrl ? '[صورة] ' : ''}${audio ? '[رسالة صوتية] ' : ''}${text}`);
+    trimMessages();
     scrollToBottom();
   }
 
@@ -1110,166 +1107,21 @@
     typingIndicator.classList.add('hidden');
   }
 
+  let scrollQueued = false;
   function scrollToBottom() {
-    messagesArea.scrollTop = messagesArea.scrollHeight;
-  }
-
-  // Games Logic
-  function openGamesPanel(tabName) {
-    gamesPanel.classList.remove('hidden');
-    gamesToggleBtn.classList.add('active');
-    if (tabName) {
-      switchGameTab(tabName);
-    }
-  }
-
-  function switchGameTab(tabName) {
-    gameTabs.forEach((t) => t.classList.toggle('active', t.dataset.game === tabName));
-    Object.entries(gamePanes).forEach(([k, pane]) => {
-      pane.classList.toggle('active', k === tabName);
+    if (scrollQueued) return;
+    scrollQueued = true;
+    requestAnimationFrame(() => {
+      scrollQueued = false;
+      messagesArea.scrollTop = messagesArea.scrollHeight;
     });
   }
 
-  gamesToggleBtn.addEventListener('click', () => {
-    const isHidden = gamesPanel.classList.contains('hidden');
-    if (isHidden) {
-      openGamesPanel();
-    } else {
-      gamesPanel.classList.add('hidden');
-      gamesToggleBtn.classList.remove('active');
-    }
-  });
-
-  closeGamesBtn.addEventListener('click', () => {
-    gamesPanel.classList.add('hidden');
-    gamesToggleBtn.classList.remove('active');
-  });
-
-  gameTabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      switchGameTab(tab.dataset.game);
-    });
-  });
-
-  // 1. XO (Tic-Tac-Toe)
-  const WIN_LINES = [
-    [0, 1, 2], [3, 4, 5], [6, 7, 8],
-    [0, 3, 6], [1, 4, 7], [2, 5, 8],
-    [0, 4, 8], [2, 4, 6]
-  ];
-
-  function checkXoWinner(board) {
-    for (const [a, b, c] of WIN_LINES) {
-      if (board[a] && board[a] === board[b] && board[a] === board[c]) {
-        return board[a];
-      }
-    }
-    return board.every((cell) => cell !== '') ? 'draw' : null;
+  // Keep the DOM small in long chats so the page stays smooth
+  function trimMessages() {
+    while (messagesArea.childElementCount > 300) messagesArea.firstElementChild.remove();
   }
 
-  function renderXo() {
-    xoCells.forEach((cell, idx) => {
-      const val = xoBoard[idx];
-      cell.textContent = val;
-      cell.className = `xo-cell ${val.toLowerCase()}`;
-      cell.disabled = xoOver || val !== '' || xoTurn !== myXoSymbol;
-    });
-
-    xoSymbolInfoEl.textContent = `أنت تلعب بـ ${myXoSymbol}`;
-    const result = checkXoWinner(xoBoard);
-    if (result === 'draw') {
-      xoStatusEl.textContent = 'تعادل! 🤝';
-    } else if (result) {
-      xoStatusEl.textContent = result === myXoSymbol ? 'فزت! 🎉' : 'فاز الطرف الآخر! 🏆';
-    } else {
-      xoStatusEl.textContent = xoTurn === myXoSymbol ? `دورك (${myXoSymbol})` : `دور ${partnerAlias}...`;
-    }
-  }
-
-  function applyXoMove(index, symbol, isLocal) {
-    if (xoOver || xoBoard[index] !== '') return;
-    xoBoard[index] = symbol;
-    const result = checkXoWinner(xoBoard);
-    if (result) {
-      xoOver = true;
-    } else {
-      xoTurn = symbol === 'X' ? 'O' : 'X';
-    }
-    renderXo();
-
-    if (isLocal) {
-      sendWs({ type: 'xo_move', index });
-    }
-  }
-
-  function resetXoBoard(notifyPartner) {
-    xoBoard = Array(9).fill('');
-    xoTurn = 'X';
-    xoOver = false;
-    renderXo();
-    if (notifyPartner) {
-      sendWs({ type: 'xo_reset' });
-    }
-  }
-
-  xoCells.forEach((cell) => {
-    cell.addEventListener('click', () => {
-      if (!isChatActive) return;
-      const idx = Number(cell.dataset.index);
-      if (xoTurn !== myXoSymbol) return;
-      applyXoMove(idx, myXoSymbol, true);
-    });
-  });
-
-  xoResetBtn.addEventListener('click', () => resetXoBoard(true));
-
-  // 2. Rock Paper Scissors
-  const RPS_LABELS = { rock: '🪨 حجر', paper: '📄 ورقة', scissors: '✂️ مقص' };
-
-  function resetRpsUI() {
-    rpsLocked = false;
-    rpsStatusEl.textContent = 'اختر حركتك السرية الآن:';
-    rpsResultEl.classList.add('hidden');
-    rpsBtns.forEach((b) => b.classList.remove('selected'));
-  }
-
-  function showRpsResult(yours, theirs, outcome) {
-    rpsLocked = false;
-    const msg =
-      outcome === 'win' ? 'فزت في الجولة! 🎉' : outcome === 'lose' ? 'فاز الطرف الآخر!' : 'تعادل! 🤝';
-    rpsResultEl.textContent = `أنت: ${RPS_LABELS[yours]} | ${partnerAlias}: ${RPS_LABELS[theirs]} ← ${msg}`;
-    rpsResultEl.classList.remove('hidden');
-    rpsStatusEl.textContent = 'اختر لجولة جديدة:';
-    rpsBtns.forEach((b) => b.classList.remove('selected'));
-    playTone(outcome === 'win' ? 760 : 500, 0.1);
-  }
-
-  rpsBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (!isChatActive || rpsLocked) return;
-      const choice = btn.dataset.choice;
-      rpsLocked = true;
-      rpsBtns.forEach((b) => b.classList.remove('selected'));
-      btn.classList.add('selected');
-      rpsResultEl.classList.add('hidden');
-      rpsStatusEl.textContent = `اخترت ${RPS_LABELS[choice]} — في انتظار الطرف الآخر...`;
-
-      sendWs({ type: 'rps_choice', choice });
-    });
-  });
-
-  // 3. Truth or Dare
-  todTruthBtn.addEventListener('click', () => {
-    if (!isChatActive) return;
-    sendWs({ type: 'truth_or_dare', mode: 'truth' });
-  });
-
-  todDareBtn.addEventListener('click', () => {
-    if (!isChatActive) return;
-    sendWs({ type: 'truth_or_dare', mode: 'dare' });
-  });
-
-  // Actions
   function startRealMatchmaking() {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       // Server still waking up: show the searching screen and start as soon as we're connected.
@@ -1312,6 +1164,65 @@
   });
 
   // Sending Messages & Images
+  function sendAudioMessage(dataUrl, duration) {
+    if (!isChatActive || !dataUrl) return;
+    appendMessage('me', '', Date.now(), '', { url: dataUrl, duration });
+    sendWs({ type: 'message', text: '', audio: dataUrl, duration });
+  }
+
+  // ---- banners (invites / requests) ----
+  const bannerStack = document.getElementById('banner-stack');
+
+  function closeBanner(id) {
+    bannerStack.querySelectorAll(`[data-id="${id}"]`).forEach((el) => el.remove());
+  }
+
+  function showBanner({ id, text, actions = [], ttl = 0, tone = 'info' }) {
+    if (id) closeBanner(id);
+    const el = document.createElement('div');
+    el.className = `banner ${tone}`;
+    if (id) el.dataset.id = id;
+    let timer = null;
+    const close = () => {
+      clearTimeout(timer);
+      el.remove();
+    };
+    const msg = document.createElement('span');
+    msg.className = 'banner-text';
+    msg.textContent = text;
+    el.appendChild(msg);
+    actions.forEach((act) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `banner-btn ${act.kind || ''}`;
+      b.textContent = act.label;
+      b.addEventListener('click', () => {
+        close();
+        if (act.onClick) act.onClick();
+      });
+      el.appendChild(b);
+    });
+    bannerStack.appendChild(el);
+    while (bannerStack.childElementCount > 3) bannerStack.firstElementChild.remove();
+    if (ttl) timer = setTimeout(close, ttl);
+    return { el, close };
+  }
+
+  // Small public API used by games.js / extras.js
+  Object.assign(Sodfa, {
+    send: sendWs,
+    isChat: () => isChatActive,
+    partner: () => partnerAlias,
+    profile: () => profile,
+    system: appendSystemMessage,
+    tone: playTone,
+    banner: showBanner,
+    closeBanner,
+    scroll: scrollToBottom,
+    sendAudio: sendAudioMessage,
+    input: messageInput
+  });
+
   function sendImageDataUrl(imageUrl) {
     if (!isChatActive || !imageUrl) return;
     appendMessage('me', '', Date.now(), imageUrl);
