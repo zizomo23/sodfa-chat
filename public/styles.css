@@ -2251,3 +2251,38 @@ html, body { height: 100%; overscroll-behavior: none; }
 .typing-indicator.recording .typing-dots i { background: var(--danger); }
 
 .lightbox-close { position: fixed; top: max(14px, env(safe-area-inset-top)); left: 14px; width: 46px; height: 46px; border-radius: 50%; border: none; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 1.2rem; cursor: pointer; z-index: 2; }
+
+/* brand logo (boy + girl) */
+.brand-mark { background: none; border: none; padding: 0; overflow: hidden; }
+.brand-logo { width: 100%; height: 100%; display: block; border-radius: 12px; }
+
+/* ---- visible "react" button on every message (touch + desktop) ---- */
+.msg-act { opacity: 0.7; position: relative; display: grid; place-items: center; }
+.msg-act::after { content: '+'; position: absolute; top: -5px; inset-inline-end: -5px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 0.72rem; font-weight: 900; line-height: 1; display: grid; place-items: center; }
+.msg-row:hover .msg-act, .msg-act:focus-visible { opacity: 1; }
+@media (pointer: coarse) { .msg-act { display: grid; } }
+
+/* ---- WhatsApp-style recording ---- */
+.composer-row { position: relative; }
+#send-btn { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.send-btn.rec-hold { background: var(--danger); position: relative; z-index: 4; transform: scale(1.3); box-shadow: 0 0 0 9px rgba(239, 68, 68, 0.22); transition: box-shadow 0.2s; }
+.rec-bar { display: flex; align-items: center; gap: 8px; }
+.rec-bar.hold { position: absolute; top: 0; bottom: 0; right: 0; left: 62px; z-index: 3; background: var(--bg-elevated); }
+.rec-bar.hold .rec-cancel, .rec-bar.hold .rec-pause, .rec-bar.hold #rec-send { display: none; }
+.rec-bar.hold .rec-info { flex: 1; border-color: transparent; background: transparent; }
+.rec-hint { display: none; color: var(--text-muted); font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.rec-bar.hold .rec-hint { display: block; }
+.rec-wave i { animation: none; height: 16%; transition: height 0.09s linear; max-width: 5px; }
+.rec-bar.paused .rec-dot { animation: none; opacity: 0.45; }
+.rec-bar.paused .rec-info { border-color: var(--border-strong); }
+.rec-pause { width: 44px; height: 44px; flex-shrink: 0; border-radius: 14px; border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text); font-size: 1.1rem; cursor: pointer; }
+.rec-bar.paused .rec-pause { background: var(--accent-soft); border-color: var(--accent); }
+.rec-lock { position: absolute; left: 1px; bottom: calc(100% + 12px); width: 44px; padding: 9px 0 6px; border-radius: 24px; background: var(--bg-card); border: 1px solid var(--border-strong); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; align-items: center; gap: 0; z-index: 4; transition: background 0.15s, border-color 0.15s; }
+.rec-lock i { font-style: normal; font-size: 0.85rem; color: var(--text-muted); line-height: 1; animation: lockHint 1s ease-in-out infinite; }
+.rec-lock.ready { background: var(--accent-soft); border-color: var(--accent); }
+@keyframes lockHint { 50% { transform: translateY(-3px); } }
+@media (max-width: 640px) { .rec-bar.hold { left: 54px; } .rec-lock { width: 40px; } }
+
+/* while holding the mic only the (red) mic button stays visible under the overlay */
+.chat-form.holding > :not(#send-btn) { visibility: hidden; }
+.send-btn.rec-hold { transform: translateY(-4px) scale(1.2); }

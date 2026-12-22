@@ -13,7 +13,7 @@ const server = http.createServer(app);
 const PORT = process.env.PORT || 3000;
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const MAX_CONN_PER_IP = Number(process.env.MAX_CONN_PER_IP) || 10;
-// Extra allowed origins for WebSocket (comma separated), e.g. https://sodfa.example.com
+// Extra allowed origins for WebSocket (comma separated), e.g. https://example.com
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((o) => o.trim())
@@ -961,5 +961,5 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 server.listen(PORT, () => {
-  console.log(`Sodfa server running at http://localhost:${PORT}`);
+  console.log(`Ghareeben server running at http://localhost:${PORT}`);
 });

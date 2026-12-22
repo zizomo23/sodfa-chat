@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-  <title>صدفة | دردشة عربية عشوائية بدون تسجيل</title>
-  <meta name="description" content="صدفة: دردشة عربية عشوائية مع غرباء، بدون تسجيل وبدون حفظ للمحادثات. ألعاب، أسئلة لكسر الجليد، ومطابقة بالاهتمامات." />
+  <title>غريبين | دردشة عربية عشوائية بدون تسجيل</title>
+  <meta name="description" content="غريبين: دردشة عربية عشوائية مع غرباء، بدون تسجيل وبدون حفظ للمحادثات. ألعاب، أسئلة لكسر الجليد، ومطابقة بالاهتمامات." />
   <meta name="theme-color" content="#0b0f17" />
-  <meta property="og:title" content="صدفة | دردشة عربية عشوائية" />
+  <meta property="og:title" content="غريبين | دردشة عربية عشوائية" />
   <meta property="og:description" content="تعرّف على غريب جديد بدون تسجيل، والمحادثة بتختفي بمجرد ما تخلص." />
   <meta property="og:image" content="/icon-512.png" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -26,11 +26,11 @@
     <header class="topbar">
       <div class="brand" id="brand-home" role="button" tabindex="0" title="العودة للرئيسية">
         <div class="brand-mark">
-          <span class="pulse-dot"></span>
+          <img class="brand-logo" src="/favicon.svg" alt="" width="38" height="38" />
         </div>
         <div class="brand-text">
-          <span class="brand-name">صدفة</span>
-          <span class="brand-tag">تواصل عربي عشوائي</span>
+          <span class="brand-name">غريبين</span>
+          <span class="brand-tag">غريبين.. لحد ما يتعرفوا</span>
         </div>
       </div>
 
@@ -105,7 +105,7 @@
             <!-- Step 1: Name -->
             <div class="onboarding-step active" data-step="0">
               <div class="step-emoji">👋</div>
-              <h2 class="step-title">أهلاً بك في صدفة! تحب اسمك يكون إيه؟</h2>
+              <h2 class="step-title">أهلاً بك في غريبين! تحب اسمك يكون إيه؟</h2>
               <p class="step-desc">يمكنك كتابة اسم مستعار أو الظهور كمجهول تماماً، وتعديله في أي وقت.</p>
               <div class="step-control">
                 <div class="input-with-toggle">
@@ -390,6 +390,8 @@
               <div class="reply-info"><strong id="reply-name"></strong><span id="reply-text"></span></div>
               <button id="reply-cancel" type="button" class="reply-cancel" aria-label="إلغاء الرد">×</button>
             </div>
+            <div id="composer-row" class="composer-row">
+              <div id="rec-lock" class="rec-lock hidden" aria-hidden="true"><span>🔒</span><i>⌃</i></div>
             <form id="chat-form" class="chat-form">
               <input id="chat-image-input" type="file" accept="image/*" class="hidden" />
               <button id="attach-image-btn" type="button" class="attach-btn" title="إرسال صورة في الشات" aria-label="إرسال صورة">
@@ -421,18 +423,21 @@
               </button>
             </form>
             <div id="rec-bar" class="rec-bar hidden">
-              <button id="rec-cancel" type="button" class="rec-cancel" aria-label="إلغاء التسجيل" title="إلغاء">🗑️</button>
+              <button id="rec-cancel" type="button" class="rec-cancel" aria-label="حذف التسجيل" title="حذف">🗑️</button>
               <div class="rec-info">
                 <span class="rec-dot"></span>
                 <strong id="rec-time">0:00</strong>
-                <div class="rec-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                <div id="rec-wave" class="rec-wave" aria-hidden="true"></div>
+                <span id="rec-hint" class="rec-hint"></span>
               </div>
+              <button id="rec-pause" type="button" class="rec-pause" aria-label="إيقاف مؤقت" title="إيقاف مؤقت">⏸</button>
               <button id="rec-send" type="button" class="send-btn" aria-label="إرسال التسجيل" title="إرسال">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <line x1="22" y1="2" x2="11" y2="13"></line>
                   <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
                 </svg>
               </button>
+            </div>
             </div>
           </div>
 

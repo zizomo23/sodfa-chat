@@ -1,4 +1,4 @@
-# صدفة (Sodfa)
+# غريبين (Ghareeben)
 
 ## التشغيل
     npm install

@@ -22,7 +22,16 @@
   const sendBtn = $('send-btn');
   const recBar = $('rec-bar');
   const recTime = $('rec-time');
+  const lockEl = $('rec-lock');
+  const hintEl = $('rec-hint');
+  const pauseBtn = $('rec-pause');
+  const waveEl = $('rec-wave');
   const MAX_REC_SEC = 90;
+  const TAP_MS = 350;
+
+  // live waveform bars
+  for (let i = 0; i < 30; i++) waveEl.append(document.createElement('i'));
+  const bars = Array.from(waveEl.children);
 
   // The send button turns into a microphone while the box is empty (like WhatsApp)
   function updateMode() {
@@ -33,65 +42,158 @@
   updateMode();
 
   let rec = null;
+  let gesture = null;
+  let starting = false;
 
-  function showRecUi(on) {
-    recBar.classList.toggle('hidden', !on);
-    form.classList.toggle('hidden', on);
+  const elapsedMs = () => (rec ? rec.elapsed + (rec.paused ? 0 : Date.now() - rec.segStart) : 0);
+
+  function resetButtonVisual() {
+    sendBtn.style.transform = '';
+    lockEl.style.transform = '';
+    lockEl.classList.remove('ready');
+    hintEl.style.opacity = '';
   }
 
-  async function startRecording() {
-    if (rec || !S.isChat()) return;
+  /** mode: 'hold' (finger down) | 'locked' (hands-free) | null (idle) */
+  function setMode(mode) {
+    recBar.classList.toggle('hidden', !mode);
+    recBar.classList.toggle('hold', mode === 'hold');
+    recBar.classList.toggle('locked', mode === 'locked');
+    sendBtn.classList.toggle('rec-hold', mode === 'hold');
+    lockEl.classList.toggle('hidden', mode !== 'hold');
+    form.classList.toggle('hidden', mode === 'locked');
+    form.classList.toggle('holding', mode === 'hold');
+    if (!mode) {
+      recBar.classList.remove('paused');
+      pauseBtn.textContent = '⏸';
+      pauseBtn.setAttribute('aria-label', 'إيقاف مؤقت');
+      resetButtonVisual();
+    }
+  }
+
+  function startMeter(state) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      if (ctx.state === 'suspended') ctx.resume();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.55;
+      ctx.createMediaStreamSource(state.stream).connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      state.audioCtx = ctx;
+      const loop = () => {
+        if (rec !== state || state.stopping) return;
+        if (state.paused) {
+          bars.forEach((b) => (b.style.height = '14%'));
+        } else {
+          analyser.getByteFrequencyData(data);
+          bars.forEach((b, i) => {
+            const v = data[Math.min(data.length - 1, (i % 16) + 1)] / 255;
+            b.style.height = `${14 + Math.round(v * 86)}%`;
+          });
+        }
+        state.raf = requestAnimationFrame(loop);
+      };
+      loop();
+    } catch {
+      /* the CSS fallback keeps the bars moving */
+    }
+  }
+
+  async function startRecording(mode) {
+    if (rec || starting || !S.isChat()) return false;
     if (!navigator.mediaDevices || !window.MediaRecorder) {
       S.system('التسجيل الصوتي مش مدعوم في المتصفح ده، أو محتاج اتصال آمن (HTTPS).');
-      return;
+      return false;
     }
+    starting = true;
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch (err) {
+      starting = false;
       S.system(err && err.name === 'NotAllowedError' ? 'اسمح باستخدام الميكروفون من إعدادات المتصفح عشان تبعت رسالة صوتية 🎤' : 'مقدرتش أشغل الميكروفون.');
-      return;
+      return false;
     }
     const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
     const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 });
-    const state = { stream, recorder, chunks: [], startedAt: Date.now(), cancelled: false, mime: recorder.mimeType || mime || 'audio/webm', timer: null };
+    const state = {
+      stream,
+      recorder,
+      chunks: [],
+      cancelled: false,
+      stopping: false,
+      paused: false,
+      elapsed: 0,
+      segStart: Date.now(),
+      finalMs: 0,
+      mode,
+      mime: recorder.mimeType || mime || 'audio/webm',
+      timer: null,
+      raf: 0,
+      audioCtx: null
+    };
     rec = state;
+    starting = false;
     recorder.ondataavailable = (e) => {
       if (e.data && e.data.size) state.chunks.push(e.data);
     };
     recorder.onstop = () => finishRecording(state);
     recorder.start();
     S.setRecording(true); // the other person sees "بيسجل رسالة صوتية"
-    showRecUi(true);
+    setMode(mode);
     recTime.textContent = '0:00';
+    startMeter(state);
     state.timer = setInterval(() => {
-      const sec = (Date.now() - state.startedAt) / 1000;
+      const sec = elapsedMs() / 1000;
       recTime.textContent = fmt(sec);
       if (sec >= MAX_REC_SEC) stopRecording(false);
-    }, 250);
+    }, 200);
+    return true;
+  }
+
+  function lockRecording() {
+    if (!rec || rec.stopping || rec.mode === 'locked') return;
+    rec.mode = 'locked';
+    if (gesture) {
+      gesture.locked = true;
+      try {
+        sendBtn.releasePointerCapture(gesture.id);
+      } catch {
+        /* ignore */
+      }
+    }
+    setMode('locked');
   }
 
   function stopRecording(cancel) {
     if (!rec || rec.stopping) return;
-    rec.stopping = true;
+    const state = rec;
+    state.stopping = true;
+    state.finalMs = elapsedMs();
+    state.cancelled = cancel;
     S.setRecording(false);
-    rec.cancelled = cancel;
-    clearInterval(rec.timer);
+    clearInterval(state.timer);
+    cancelAnimationFrame(state.raf);
+    if (state.audioCtx) state.audioCtx.close().catch(() => {});
     try {
-      if (rec.recorder.state !== 'inactive') rec.recorder.stop();
+      if (state.recorder.state !== 'inactive') state.recorder.stop();
     } catch {
       /* ignore */
     }
-    rec.stream.getTracks().forEach((t) => t.stop());
-    showRecUi(false);
+    state.stream.getTracks().forEach((t) => t.stop());
+    gesture = null;
+    setMode(null);
   }
 
   function finishRecording(state) {
     if (rec === state) rec = null;
     if (state.cancelled) return;
-    const duration = Math.round((Date.now() - state.startedAt) / 1000);
+    const duration = Math.round(state.finalMs / 1000);
     if (duration < 1 || !state.chunks.length) {
-      S.system('التسجيل قصير جداً.');
+      S.system('التسجيل قصير جداً. اضغط مطولاً على المايك عشان تسجّل.');
       return;
     }
     const reader = new FileReader();
@@ -106,16 +208,113 @@
     reader.readAsDataURL(new Blob(state.chunks, { type: state.mime }));
   }
 
+  // WhatsApp-style gestures: hold = record, release = send, slide to the side = cancel,
+  // slide up = lock (hands-free), quick tap = start hands-free recording.
+  sendBtn.addEventListener('pointerdown', async (e) => {
+    if (!sendBtn.classList.contains('mic-mode') || rec || starting || !S.isChat()) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    const r = sendBtn.getBoundingClientRect();
+    const g = {
+      id: e.pointerId,
+      x0: e.clientX,
+      y0: e.clientY,
+      t0: Date.now(),
+      released: false,
+      locked: false,
+      cancelDir: r.left + r.width / 2 < window.innerWidth / 2 ? 1 : -1
+    };
+    gesture = g;
+    try {
+      sendBtn.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    hintEl.textContent = g.cancelDir > 0 ? 'اسحب للإلغاء →' : '← اسحب للإلغاء';
+    const ok = await startRecording('hold');
+    if (!ok) {
+      if (gesture === g) gesture = null;
+      return;
+    }
+    if (g.released && gesture === g) lockRecording(); // finger lifted while the mic was starting
+  });
+
+  sendBtn.addEventListener('pointermove', (e) => {
+    const g = gesture;
+    if (!g || e.pointerId !== g.id || !rec || g.locked || rec.mode !== 'hold') return;
+    const dx = (e.clientX - g.x0) * g.cancelDir;
+    const dy = g.y0 - e.clientY;
+    hintEl.style.opacity = String(Math.max(0, 1 - dx / 90));
+    lockEl.style.transform = `translateY(${-Math.min(Math.max(dy, 0), 70)}px)`;
+    lockEl.classList.toggle('ready', dy > 45);
+    sendBtn.style.transform = `translate(${(e.clientX - g.x0) * 0.6}px, ${Math.min(0, -Math.max(dy, 0) * 0.6)}px) scale(1.3)`;
+    if (dy > 70) lockRecording();
+    else if (dx > 80) stopRecording(true);
+  });
+
+  function endGesture(e, cancelled) {
+    const g = gesture;
+    if (!g || e.pointerId !== g.id) return;
+    g.released = true;
+    if (!rec) return; // recorder still starting: handled in pointerdown
+    resetButtonVisual();
+    if (g.locked) {
+      gesture = null;
+      return;
+    }
+    gesture = null;
+    if (cancelled) stopRecording(true);
+    else if (Date.now() - g.t0 < TAP_MS) lockRecording();
+    else stopRecording(false);
+  }
+  sendBtn.addEventListener('pointerup', (e) => endGesture(e, false));
+  sendBtn.addEventListener('pointercancel', (e) => endGesture(e, true));
+  sendBtn.addEventListener('contextmenu', (e) => {
+    if (sendBtn.classList.contains('mic-mode')) e.preventDefault();
+  });
+
+  // clicks on the mic never submit the form (keyboard users: Enter/Space starts a hands-free recording)
   sendBtn.addEventListener(
     'click',
     (e) => {
       if (!sendBtn.classList.contains('mic-mode')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      startRecording();
+      if (e.detail === 0 && !rec) startRecording('locked');
     },
     true
   );
+
+  pauseBtn.addEventListener('click', () => {
+    if (!rec || rec.stopping) return;
+    if (!rec.paused) {
+      rec.elapsed += Date.now() - rec.segStart;
+      rec.paused = true;
+      try {
+        rec.recorder.pause();
+      } catch {
+        /* ignore */
+      }
+      S.setRecording(false);
+      recBar.classList.add('paused');
+      pauseBtn.textContent = '🎙️';
+      pauseBtn.setAttribute('aria-label', 'استكمال التسجيل');
+      pauseBtn.title = 'استكمال التسجيل';
+    } else {
+      rec.paused = false;
+      rec.segStart = Date.now();
+      try {
+        rec.recorder.resume();
+      } catch {
+        /* ignore */
+      }
+      S.setRecording(true);
+      recBar.classList.remove('paused');
+      pauseBtn.textContent = '⏸';
+      pauseBtn.setAttribute('aria-label', 'إيقاف مؤقت');
+      pauseBtn.title = 'إيقاف مؤقت';
+    }
+  });
   $('rec-cancel').addEventListener('click', () => stopRecording(true));
   $('rec-send').addEventListener('click', () => stopRecording(false));
   ['partner_left', 'chat_ended', 'reported', 'matched'].forEach((t) => S.on(t, () => stopRecording(true)));

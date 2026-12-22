@@ -697,7 +697,7 @@
     clearInterval(titleFlashTimer);
     let toggle = false;
     titleFlashTimer = setInterval(() => {
-      document.title = toggle ? defaultTitle : '💬 رسالة جديدة من غريب! | صدفة';
+      document.title = toggle ? defaultTitle : '💬 رسالة جديدة من غريب! | غريبين';
       toggle = !toggle;
     }, 900);
   }
@@ -946,6 +946,8 @@
           if (recording) typingSafetyTimer = setTimeout(hideTyping, 100000);
           scrollToBottom();
         } else {
+          // a late "stopped typing" must not hide an active "recording" indicator
+          if (data.kind !== 'recording' && typingIndicator.classList.contains('recording')) break;
           hideTyping();
         }
         break;
@@ -1646,6 +1648,7 @@
     messageInput.value = '';
     messageInput.style.height = 'auto';
 
+    clearTimeout(typingTimer);
     if (isTypingSent) {
       isTypingSent = false;
       sendWs({ type: 'typing', isTyping: false });
@@ -1690,12 +1693,12 @@
   // Save Chat Locally
   saveChatBtn.addEventListener('click', () => {
     if (chatTranscript.length === 0) return;
-    const content = `محادثة صدفة\n-------------------\n${chatTranscript.join('\n')}\n`;
+    const content = `محادثة غريبين\n-------------------\n${chatTranscript.join('\n')}\n`;
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `sodfa-chat-${Date.now()}.txt`;
+    a.download = `ghareeben-chat-${Date.now()}.txt`;
     document.body.appendChild(a);
     a.click();
     a.remove();

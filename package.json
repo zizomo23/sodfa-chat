@@ -1,7 +1,7 @@
 {
-  "name": "sodfa-chat",
+  "name": "ghareeben-chat",
   "version": "1.0.0",
-  "description": "صدفة - موقع دردشة عربية عشوائية بين غريبين بدون تسجيل",
+  "description": "غريبين - موقع دردشة عربية عشوائية بين غريبين بدون تسجيل",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
