@@ -365,7 +365,6 @@
               </button>
               <button id="next-btn" type="button" class="next-btn" title="إنهاء والبحث عن غريب جديد (Esc)">
                 <span id="next-btn-text">التالي</span>
-                <kbd>Esc</kbd>
               </button>
             </div>
           </div>
@@ -380,13 +379,17 @@
           <!-- Typing Indicator -->
           <div id="typing-indicator" class="typing-indicator hidden">
             <span class="typing-name" id="typing-name">الغريب</span>
-            <span>يكتب الآن</span>
+            <span id="typing-label">يكتب الآن</span>
             <span class="typing-dots"><i></i><i></i><i></i></span>
           </div>
 
           <!-- Chat Footer / Composer -->
           <div id="composer-wrap" class="composer-wrap">
             <div id="emoji-panel" class="emoji-panel hidden"></div>
+            <div id="reply-bar" class="reply-bar hidden">
+              <div class="reply-info"><strong id="reply-name"></strong><span id="reply-text"></span></div>
+              <button id="reply-cancel" type="button" class="reply-cancel" aria-label="إلغاء الرد">×</button>
+            </div>
             <form id="chat-form" class="chat-form">
               <input id="chat-image-input" type="file" accept="image/*" class="hidden" />
               <button id="attach-image-btn" type="button" class="attach-btn" title="إرسال صورة في الشات" aria-label="إرسال صورة">
@@ -535,6 +538,7 @@
 
   <!-- Image Lightbox -->
   <div id="image-lightbox" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="عرض الصورة">
+    <button id="lightbox-close" type="button" class="lightbox-close" aria-label="إغلاق الصورة">✕</button>
     <img id="lightbox-img" class="lightbox-img" src="" alt="صورة مكبرة" />
   </div>
 

@@ -91,6 +91,11 @@
   const messagesArea = document.getElementById('messages-area');
   const typingIndicator = document.getElementById('typing-indicator');
   const typingName = document.getElementById('typing-name');
+  const typingLabel = document.getElementById('typing-label');
+  const replyBar = document.getElementById('reply-bar');
+  const replyName = document.getElementById('reply-name');
+  const replyText = document.getElementById('reply-text');
+  const lightboxClose = document.getElementById('lightbox-close');
   const composerWrap = document.getElementById('composer-wrap');
   const chatForm = document.getElementById('chat-form');
   const attachImageBtn = document.getElementById('attach-image-btn');
@@ -410,6 +415,10 @@
 
   const redoOnboardingBtn = document.getElementById('redo-onboarding-btn');
   redoOnboardingBtn.addEventListener('click', () => {
+    if (currentView === 'chat' && isChatActive) {
+      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'أنهِ المحادثة الأول بزرار «التالي» وبعدين ارجع للإعداد.' });
+      return;
+    }
     profileModal.classList.add('hidden');
     renderOnboardingStep(0);
     showView('onboarding');
@@ -917,15 +926,24 @@
 
       case 'message':
         hideTyping();
-        appendMessage('stranger', data.text || '', data.timestamp, data.image || '', data.audio ? { url: data.audio, duration: data.duration || 0 } : null);
+        appendMessage('stranger', data.text || '', data.timestamp, data.image || '', data.audio ? { url: data.audio, duration: data.duration || 0 } : null, { id: data.id, reply: data.reply });
         playMessageNotification();
         flashTabTitle();
         break;
 
+      case 'react':
+        setPartnerReaction(data.id, data.emoji || '');
+        break;
+
       case 'typing':
         if (data.isTyping) {
+          const recording = data.kind === 'recording';
           typingName.textContent = partnerAlias;
+          typingLabel.textContent = recording ? 'بيسجل رسالة صوتية 🎤' : 'يكتب الآن';
+          typingIndicator.classList.toggle('recording', recording);
           typingIndicator.classList.remove('hidden');
+          clearTimeout(typingSafetyTimer);
+          if (recording) typingSafetyTimer = setTimeout(hideTyping, 100000);
           scrollToBottom();
         } else {
           hideTyping();
@@ -997,7 +1015,11 @@
     }
 
     messagesArea.innerHTML = '';
+    msgIndex.clear();
+    clearReply();
+    closeMsgMenu();
     hideTyping();
+    pushGuard();
 
     composerWrap.classList.remove('hidden');
     endedBar.classList.add('hidden');
@@ -1015,6 +1037,8 @@
 
   function endChatUI(reasonText) {
     isChatActive = false;
+    clearReply();
+    closeMsgMenu();
     hideTyping();
     resetNextConfirm();
     chatStatusBadge.textContent = 'انتهت';
@@ -1056,12 +1080,321 @@
     scrollToBottom();
   }
 
-  function appendMessage(sender, text, ts, imageUrl = '', audio = null) {
+  // ---- replies, reactions and the per-message menu ----
+  const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+  const msgIndex = new Map(); // message id -> { row, mine, theirs }
+  let replyTarget = null; // { id, kind, text, own }
+
+  function newMsgId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  function previewLabel(kind, text) {
+    if (kind === 'image') return `📷 صورة${text ? ` ${text}` : ''}`;
+    if (kind === 'voice') return '🎤 رسالة صوتية';
+    return text;
+  }
+
+  function setReply(info) {
+    replyTarget = info;
+    replyName.textContent = info.own ? 'أنت' : partnerAlias;
+    replyText.textContent = previewLabel(info.kind, info.text);
+    replyBar.classList.remove('hidden');
+    if (window.matchMedia('(pointer: fine)').matches) messageInput.focus();
+    scrollToBottom();
+  }
+
+  function clearReply() {
+    replyTarget = null;
+    replyBar.classList.add('hidden');
+  }
+
+  // returns the id (and optional quoted message) for the message being sent, then clears the reply bar
+  function outgoingMeta() {
+    const meta = { id: newMsgId(), reply: null };
+    if (replyTarget) meta.reply = { id: replyTarget.id, kind: replyTarget.kind, text: replyTarget.text, own: replyTarget.own };
+    clearReply();
+    return meta;
+  }
+
+  function jumpTo(id) {
+    const entry = msgIndex.get(id);
+    if (!entry) return;
+    entry.row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    entry.row.classList.add('flash');
+    setTimeout(() => entry.row.classList.remove('flash'), 1300);
+  }
+
+  function buildQuote(reply, sender) {
+    const authorIsMe = sender === 'me' ? reply.own : !reply.own;
+    const box = document.createElement('div');
+    box.className = `msg-quote ${authorIsMe ? 'q-me' : 'q-them'}`;
+    const who = document.createElement('strong');
+    who.textContent = authorIsMe ? 'أنت' : partnerAlias;
+    const what = document.createElement('span');
+    what.textContent = previewLabel(reply.kind, reply.text) || '…';
+    box.append(who, what);
+    box.addEventListener('click', (e) => {
+      e.stopPropagation();
+      jumpTo(reply.id);
+    });
+    return box;
+  }
+
+  function renderReacts(entry) {
+    const box = entry.row.querySelector('.msg-reacts');
+    box.innerHTML = '';
+    const chips = [];
+    if (entry.mine && entry.mine === entry.theirs) chips.push({ emoji: entry.mine, count: 2, mine: true });
+    else {
+      if (entry.mine) chips.push({ emoji: entry.mine, count: 1, mine: true });
+      if (entry.theirs) chips.push({ emoji: entry.theirs, count: 1, mine: false });
+    }
+    chips.forEach((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `react-chip${c.mine ? ' mine' : ''}`;
+      b.textContent = c.count > 1 ? `${c.emoji} ${c.count}` : c.emoji;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleReaction(entry.row.dataset.mid, c.emoji);
+      });
+      box.appendChild(b);
+    });
+    box.classList.toggle('hidden', chips.length === 0);
+  }
+
+  function toggleReaction(id, emoji) {
+    const entry = msgIndex.get(id);
+    if (!entry || !isChatActive) return;
+    entry.mine = entry.mine === emoji ? '' : emoji;
+    renderReacts(entry);
+    sendWs({ type: 'react', id, emoji: entry.mine });
+  }
+
+  function setPartnerReaction(id, emoji) {
+    const entry = msgIndex.get(id);
+    if (!entry) return;
+    entry.theirs = emoji;
+    renderReacts(entry);
+    if (emoji) playTone(780, 0.06, 0.1);
+  }
+
+  let menuEl = null;
+
+  function closeMsgMenu() {
+    if (menuEl) {
+      menuEl.remove();
+      menuEl = null;
+    }
+  }
+
+  function openMsgMenu(row) {
+    closeMsgMenu();
+    const id = row.dataset.mid;
+    const entry = msgIndex.get(id);
+    if (!entry || !isChatActive) return;
+    menuEl = document.createElement('div');
+    menuEl.className = 'msg-menu';
+    const reacts = document.createElement('div');
+    reacts.className = 'menu-react';
+    REACTIONS.forEach((emoji) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = emoji;
+      if (entry.mine === emoji) b.classList.add('on');
+      b.addEventListener('click', () => {
+        toggleReaction(id, emoji);
+        closeMsgMenu();
+      });
+      reacts.appendChild(b);
+    });
+    const actions = document.createElement('div');
+    actions.className = 'menu-actions';
+    const reply = document.createElement('button');
+    reply.type = 'button';
+    reply.textContent = '↩ رد';
+    reply.addEventListener('click', () => {
+      closeMsgMenu();
+      triggerReply(row);
+    });
+    actions.appendChild(reply);
+    if (row.dataset.kind === 'text' && row._text) {
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.textContent = '📋 نسخ';
+      copy.addEventListener('click', async () => {
+        closeMsgMenu();
+        try {
+          await navigator.clipboard.writeText(row._text);
+        } catch {
+          /* clipboard may be blocked */
+        }
+      });
+      actions.appendChild(copy);
+    }
+    menuEl.append(reacts, actions);
+    document.body.appendChild(menuEl);
+    const r = row.querySelector('.msg-bubble').getBoundingClientRect();
+    const mw = menuEl.offsetWidth;
+    const mh = menuEl.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - mw - 8, r.left + r.width / 2 - mw / 2));
+    let top = r.top - mh - 8;
+    if (top < 8) top = Math.min(window.innerHeight - mh - 8, r.bottom + 8);
+    menuEl.style.left = `${left}px`;
+    menuEl.style.top = `${top}px`;
+  }
+
+  function triggerReply(row) {
+    if (!row.dataset.mid || !isChatActive) return;
+    setReply({ id: row.dataset.mid, kind: row.dataset.kind, text: (row._text || '').slice(0, 100), own: row.dataset.own === '1' });
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    if (menuEl && !menuEl.contains(e.target)) closeMsgMenu();
+  });
+  window.addEventListener('resize', closeMsgMenu);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMsgMenu();
+  });
+
+  // desktop: right click opens the same menu
+  messagesArea.addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('.msg-row[data-mid]');
+    if (!row) return;
+    e.preventDefault();
+    openMsgMenu(row);
+  });
+
+  // touch: long-press = menu, swipe sideways = reply
+  let touch = null;
+  messagesArea.addEventListener(
+    'touchstart',
+    (e) => {
+      const row = e.target.closest('.msg-row[data-mid]');
+      if (!row || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      touch = { row, x: t.clientX, y: t.clientY, dx: 0, moved: false, horizontal: false, long: false, timer: null };
+      touch.timer = setTimeout(() => {
+        if (touch && !touch.moved) {
+          touch.long = true;
+          if (navigator.vibrate) navigator.vibrate(12);
+          openMsgMenu(row);
+        }
+      }, 450);
+    },
+    { passive: true }
+  );
+  messagesArea.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!touch) return;
+      const t = e.touches[0];
+      const dx = t.clientX - touch.x;
+      const dy = t.clientY - touch.y;
+      if (!touch.moved && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+        touch.moved = true;
+        clearTimeout(touch.timer);
+      }
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        touch.horizontal = true;
+        touch.dx = dx;
+        touch.row.style.transform = `translateX(${Math.max(-72, Math.min(72, dx))}px)`;
+        touch.row.classList.toggle('swipe-ready', Math.abs(dx) >= 56);
+      }
+    },
+    { passive: true }
+  );
+  const endTouch = (e) => {
+    if (!touch) return;
+    clearTimeout(touch.timer);
+    const { row, dx, horizontal, long } = touch;
+    row.style.transform = '';
+    row.classList.remove('swipe-ready');
+    touch = null;
+    if (long && e.cancelable) e.preventDefault();
+    if (e.type === 'touchend' && horizontal && Math.abs(dx) >= 56) triggerReply(row);
+  };
+  messagesArea.addEventListener('touchend', endTouch);
+  messagesArea.addEventListener('touchcancel', endTouch);
+  messagesArea.addEventListener('scroll', closeMsgMenu, { passive: true });
+
+  document.getElementById('reply-cancel').addEventListener('click', clearReply);
+
+
+  // ---- image viewer with its own close button + Back-button support ----
+  let lbOpen = false;
+  let ignorePops = 0;
+
+  function openLightbox(url) {
+    lightboxImg.src = url;
+    imageLightbox.classList.remove('hidden');
+    lbOpen = true;
+    try {
+      history.pushState({ sodfa: 'lightbox' }, '', location.href);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function closeLightbox(fromPop = false) {
+    if (!lbOpen) return;
+    lbOpen = false;
+    imageLightbox.classList.add('hidden');
+    lightboxImg.src = '';
+    if (!fromPop) {
+      ignorePops++;
+      try {
+        history.back();
+      } catch {
+        ignorePops--;
+      }
+    }
+  }
+
+  function pushGuard() {
+    try {
+      history.pushState({ sodfa: 'chat-guard' }, '', location.href);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  window.addEventListener('popstate', () => {
+    if (ignorePops > 0) {
+      ignorePops--;
+      return;
+    }
+    if (lbOpen) {
+      closeLightbox(true);
+      return;
+    }
+    if (currentView === 'chat' && isChatActive) {
+      pushGuard();
+      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'عشان تغادر المحادثة استخدم زرار «التالي» 👆' });
+    }
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    if (currentView === 'chat' && isChatActive) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  function appendMessage(sender, text, ts, imageUrl = '', audio = null, meta = {}) {
     const row = document.createElement('div');
     row.className = `msg-row ${sender}`;
+    const kind = audio && audio.url ? 'voice' : imageUrl ? 'image' : 'text';
+    row.dataset.kind = kind;
+    row.dataset.own = sender === 'me' ? '1' : '0';
+    row._text = text || '';
+    if (meta.id) row.dataset.mid = meta.id;
 
     const bubble = document.createElement('div');
     bubble.className = 'msg-bubble';
+
+    if (meta.reply) bubble.appendChild(buildQuote(meta.reply, sender));
 
     if (imageUrl) {
       const img = document.createElement('img');
@@ -1070,10 +1403,7 @@
       img.loading = 'lazy';
       img.decoding = 'async';
       img.className = 'chat-img';
-      img.addEventListener('click', () => {
-        lightboxImg.src = imageUrl;
-        imageLightbox.classList.remove('hidden');
-      });
+      img.addEventListener('click', () => openLightbox(imageUrl));
       bubble.appendChild(img);
     }
 
@@ -1089,13 +1419,34 @@
       bubble.appendChild(span);
     }
 
+    const line = document.createElement('div');
+    line.className = 'msg-line';
+    line.appendChild(bubble);
+    if (meta.id) {
+      const act = document.createElement('button');
+      act.type = 'button';
+      act.className = 'msg-act';
+      act.setAttribute('aria-label', 'رد أو تفاعل');
+      act.textContent = '☺';
+      act.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openMsgMenu(row);
+      });
+      line.appendChild(act);
+    }
+
+    const reacts = document.createElement('div');
+    reacts.className = 'msg-reacts hidden';
+
     const time = document.createElement('span');
     time.className = 'msg-time';
     time.textContent = formatTime(ts);
 
-    row.appendChild(bubble);
+    row.appendChild(line);
+    row.appendChild(reacts);
     row.appendChild(time);
     messagesArea.appendChild(row);
+    if (meta.id) msgIndex.set(meta.id, { row, mine: '', theirs: '' });
 
     const who = sender === 'me' ? 'أنت' : partnerAlias;
     chatTranscript.push(`[${formatTime(ts)}] ${who}: ${imageUrl ? '[صورة] ' : ''}${audio ? '[رسالة صوتية] ' : ''}${text}`);
@@ -1103,8 +1454,11 @@
     scrollToBottom();
   }
 
+  let typingSafetyTimer = null;
   function hideTyping() {
+    clearTimeout(typingSafetyTimer);
     typingIndicator.classList.add('hidden');
+    typingIndicator.classList.remove('recording');
   }
 
   let scrollQueued = false;
@@ -1119,7 +1473,11 @@
 
   // Keep the DOM small in long chats so the page stays smooth
   function trimMessages() {
-    while (messagesArea.childElementCount > 300) messagesArea.firstElementChild.remove();
+    while (messagesArea.childElementCount > 300) {
+      const first = messagesArea.firstElementChild;
+      if (first.dataset && first.dataset.mid) msgIndex.delete(first.dataset.mid);
+      first.remove();
+    }
   }
 
   function startRealMatchmaking() {
@@ -1154,20 +1512,21 @@
   });
 
   brandHome.addEventListener('click', () => {
-    if (currentView === 'searching') {
-      sendWs({ type: 'cancel_search' });
-    } else if (currentView === 'chat' && isChatActive) {
-      sendWs({ type: 'disconnect_chat' });
+    if (currentView === 'chat' && isChatActive) {
+      // leaving a live chat is only possible with the "Next" button
+      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'عشان تغادر المحادثة استخدم زرار «التالي» 👆' });
+      return;
     }
-    isChatActive = false;
+    if (currentView === 'searching') sendWs({ type: 'cancel_search' });
     showView('lobby');
   });
 
   // Sending Messages & Images
   function sendAudioMessage(dataUrl, duration) {
     if (!isChatActive || !dataUrl) return;
-    appendMessage('me', '', Date.now(), '', { url: dataUrl, duration });
-    sendWs({ type: 'message', text: '', audio: dataUrl, duration });
+    const meta = outgoingMeta();
+    appendMessage('me', '', Date.now(), '', { url: dataUrl, duration }, meta);
+    sendWs({ type: 'message', text: '', audio: dataUrl, duration, id: meta.id, reply: meta.reply });
   }
 
   // ---- banners (invites / requests) ----
@@ -1220,14 +1579,15 @@
     closeBanner,
     scroll: scrollToBottom,
     sendAudio: sendAudioMessage,
+    setRecording: (on) => sendWs({ type: 'typing', isTyping: on, kind: 'recording' }),
     input: messageInput
   });
 
   function sendImageDataUrl(imageUrl) {
     if (!isChatActive || !imageUrl) return;
-    appendMessage('me', '', Date.now(), imageUrl);
-
-    sendWs({ type: 'message', text: '', image: imageUrl });
+    const meta = outgoingMeta();
+    appendMessage('me', '', Date.now(), imageUrl, null, meta);
+    sendWs({ type: 'message', text: '', image: imageUrl, id: meta.id, reply: meta.reply });
   }
 
   attachImageBtn.addEventListener('click', () => {
@@ -1267,9 +1627,13 @@
     }
   });
 
-  imageLightbox.addEventListener('click', () => {
-    imageLightbox.classList.add('hidden');
-    lightboxImg.src = '';
+  imageLightbox.addEventListener('click', () => closeLightbox());
+  lightboxClose.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeLightbox();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && lbOpen) closeLightbox();
   });
 
   function sendMessage() {
@@ -1277,7 +1641,8 @@
     const text = messageInput.value.trim();
     if (!text) return;
 
-    appendMessage('me', text, Date.now());
+    const meta = outgoingMeta();
+    appendMessage('me', text, Date.now(), '', null, meta);
     messageInput.value = '';
     messageInput.style.height = 'auto';
 
@@ -1285,7 +1650,7 @@
       isTypingSent = false;
       sendWs({ type: 'typing', isTyping: false });
     }
-    sendWs({ type: 'message', text });
+    sendWs({ type: 'message', text, id: meta.id, reply: meta.reply });
   }
 
   chatForm.addEventListener('submit', (e) => {
@@ -1372,13 +1737,6 @@
   }
 
   nextBtn.addEventListener('click', handleNextAction);
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && currentView === 'chat') {
-      e.preventDefault();
-      handleNextAction();
-    }
-  });
 
   findAnotherBtn.addEventListener('click', () => {
     startRealMatchmaking();

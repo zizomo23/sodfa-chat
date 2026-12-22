@@ -231,6 +231,22 @@ function sanitizeAvatar(raw) {
   return IMAGE_RE.test(raw) ? raw : '';
 }
 
+const MSG_ID_RE = /^[a-z0-9]{6,24}$/;
+const REACTION_SET = new Set(['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏']);
+
+function sanitizeMsgId(raw) {
+  return typeof raw === 'string' && MSG_ID_RE.test(raw) ? raw : '';
+}
+
+function sanitizeReply(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = sanitizeMsgId(raw.id);
+  if (!id) return null;
+  const kind = raw.kind === 'image' || raw.kind === 'voice' ? raw.kind : 'text';
+  const text = typeof raw.text === 'string' ? raw.text.slice(0, 100) : '';
+  return { id, kind, text, own: Boolean(raw.own) };
+}
+
 function sanitizeAudio(raw) {
   if (typeof raw !== 'string' || raw.length > MAX_AUDIO_CHARS) return '';
   return AUDIO_RE.test(raw) ? raw : '';
@@ -625,6 +641,8 @@ wss.on('connection', (ws, req) => {
 
         sendJson(state.partner, {
           type: 'message',
+          id: sanitizeMsgId(data.id),
+          reply: sanitizeReply(data.reply),
           text,
           image,
           audio,
@@ -634,12 +652,23 @@ wss.on('connection', (ws, req) => {
         break;
       }
 
+      case 'react': {
+        if (!state.partner || state.partner.readyState !== WebSocket.OPEN) return;
+        if (!allow(state, 'react', 30, 10000)) return;
+        const id = sanitizeMsgId(data.id);
+        const emoji = typeof data.emoji === 'string' ? data.emoji : '';
+        if (!id || (emoji !== '' && !REACTION_SET.has(emoji))) return;
+        sendJson(state.partner, { type: 'react', id, emoji });
+        break;
+      }
+
       case 'typing': {
         if (!state.partner || state.partner.readyState !== WebSocket.OPEN) return;
         if (!allow(state, 'typing', 20, 10000)) return;
         sendJson(state.partner, {
           type: 'typing',
-          isTyping: Boolean(data.isTyping)
+          isTyping: Boolean(data.isTyping),
+          kind: data.kind === 'recording' ? 'recording' : 'text'
         });
         break;
       }

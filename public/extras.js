@@ -61,6 +61,7 @@
     };
     recorder.onstop = () => finishRecording(state);
     recorder.start();
+    S.setRecording(true); // the other person sees "بيسجل رسالة صوتية"
     showRecUi(true);
     recTime.textContent = '0:00';
     state.timer = setInterval(() => {
@@ -71,7 +72,9 @@
   }
 
   function stopRecording(cancel) {
-    if (!rec) return;
+    if (!rec || rec.stopping) return;
+    rec.stopping = true;
+    S.setRecording(false);
     rec.cancelled = cancel;
     clearInterval(rec.timer);
     try {
