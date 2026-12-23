@@ -76,13 +76,50 @@ function assetVersion(file) {
   }
 }
 
-const indexHtml = (() => {
-  let html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+// ---- search-engine friendliness ----
+const SITE_URL = (process.env.SITE_URL || 'https://sodfa-chat-swld.onrender.com').replace(/\/+$/, '');
+const GSC_TOKEN = /^[A-Za-z0-9_-]{10,100}$/.test(process.env.GOOGLE_SITE_VERIFICATION || '') ? process.env.GOOGLE_SITE_VERIFICATION : '';
+const GSC_META = GSC_TOKEN ? `<meta name="google-site-verification" content="${GSC_TOKEN}" />` : '';
+
+function buildPage(file) {
+  let html = fs.readFileSync(path.join(PUBLIC_DIR, file), 'utf8');
   for (const f of ['styles.css', 'app.js', 'games.js', 'extras.js', ...ICON_FILES, 'site.webmanifest']) {
     html = html.split(`"/${f}"`).join(`"/${f}?v=${assetVersion(f)}"`);
   }
-  return html;
-})();
+  return html.split('__SITE_URL__').join(SITE_URL).split('__GSC_META__').join(GSC_META);
+}
+
+const indexHtml = buildPage('index.html');
+const aboutHtml = buildPage('about.html');
+const lastmod = (file) => {
+  try {
+    return fs.statSync(path.join(PUBLIC_DIR, file)).mtime.toISOString().slice(0, 10);
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+};
+
+app.get('/robots.txt', (_req, res) => {
+  res.type('text/plain; charset=utf-8').set('Cache-Control', 'public, max-age=3600');
+  res.send(`User-agent: *\nAllow: /\nDisallow: /health\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+});
+
+app.get('/sitemap.xml', (_req, res) => {
+  res.type('application/xml; charset=utf-8').set('Cache-Control', 'public, max-age=3600');
+  res.send(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      `  <url><loc>${SITE_URL}/</loc><lastmod>${lastmod('index.html')}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n` +
+      `  <url><loc>${SITE_URL}/about</loc><lastmod>${lastmod('about.html')}</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>\n` +
+      `</urlset>\n`
+  );
+});
+
+app.get('/about', (_req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.send(aboutHtml);
+});
+app.get('/about.html', (_req, res) => res.redirect(301, '/about'));
 
 // The web manifest points at the icons: give those URLs a version too so installed/pinned icons refresh.
 const manifestJson = (() => {

@@ -2308,3 +2308,7 @@ html, body { height: 100%; overscroll-behavior: none; }
   transition: background 0.15s, border-color 0.15s;
 }
 .msg-reply-btn:hover, .msg-reply-btn:active { background: var(--accent-soft); border-color: var(--accent); }
+
+.site-links { display: flex; justify-content: center; gap: 10px; font-size: 0.78rem; color: var(--text-muted); }
+.site-links a { color: var(--text-muted); text-decoration: none; }
+.site-links a:hover { color: var(--accent); text-decoration: underline; }

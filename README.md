@@ -31,3 +31,9 @@
 ## ملاحظات
 - التسجيل الصوتي بيحتاج HTTPS (بيشتغل على رابط Render أو localhost، مش على http://IP-الشبكة).
 - قائمة الأصدقاء محفوظة على جهاز كل مستخدم، لو مسح بيانات المتصفح بتضيع.
+
+## ظهور الموقع في جوجل
+متغيرات بيئة اختيارية على Render:
+- `SITE_URL` — رابط الموقع النهائي (مثال: https://ghareeben.com). بيتحط في الـ canonical وsitemap وrobots.
+- `GOOGLE_SITE_VERIFICATION` — كود التحقق من Google Search Console (قيمة content فقط).
+الصفحات: `/about` (تعريفية)، `/robots.txt`، `/sitemap.xml`.
