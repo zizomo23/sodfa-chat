@@ -1444,9 +1444,26 @@
     time.className = 'msg-time';
     time.textContent = formatTime(ts);
 
+    // footer under every message: time + a clear, always-visible "reply" button
+    const foot = document.createElement('div');
+    foot.className = 'msg-foot';
+    foot.appendChild(time);
+    if (meta.id) {
+      const replyBtn = document.createElement('button');
+      replyBtn.type = 'button';
+      replyBtn.className = 'msg-reply-btn';
+      replyBtn.textContent = '↩ رد';
+      replyBtn.setAttribute('aria-label', 'الرد على هذه الرسالة');
+      replyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        triggerReply(row);
+      });
+      foot.appendChild(replyBtn);
+    }
+
     row.appendChild(line);
     row.appendChild(reacts);
-    row.appendChild(time);
+    row.appendChild(foot);
     messagesArea.appendChild(row);
     if (meta.id) msgIndex.set(meta.id, { row, mine: '', theirs: '' });
 

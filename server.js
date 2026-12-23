@@ -65,6 +65,7 @@ app.use((_req, res, next) => {
 app.use(compression());
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const ICON_FILES = ['favicon.svg', 'favicon.ico', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 // Cache-busting: /app.js?v=<hash> can be cached for a year, a new deploy changes the hash automatically.
 function assetVersion(file) {
@@ -77,11 +78,28 @@ function assetVersion(file) {
 
 const indexHtml = (() => {
   let html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
-  for (const f of ['styles.css', 'app.js', 'games.js', 'extras.js']) {
+  for (const f of ['styles.css', 'app.js', 'games.js', 'extras.js', ...ICON_FILES, 'site.webmanifest']) {
     html = html.split(`"/${f}"`).join(`"/${f}?v=${assetVersion(f)}"`);
   }
   return html;
 })();
+
+// The web manifest points at the icons: give those URLs a version too so installed/pinned icons refresh.
+const manifestJson = (() => {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'site.webmanifest'), 'utf8'));
+    m.icons = (m.icons || []).map((icon) => ({ ...icon, src: `${icon.src}?v=${assetVersion(icon.src.replace(/^\//, ''))}` }));
+    return JSON.stringify(m);
+  } catch {
+    return '{}';
+  }
+})();
+
+app.get('/site.webmanifest', (_req, res) => {
+  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.send(manifestJson);
+});
 
 app.get(['/', '/index.html'], (_req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -94,11 +112,11 @@ app.use(
     etag: true,
     index: false,
     setHeaders(res, filePath) {
-      if (/\.(woff2|png|ico|svg)$/i.test(filePath)) {
-        res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
-      } else if (res.req && res.req.query && res.req.query.v) {
+      if (/\.woff2$/i.test(filePath) || (res.req && res.req.query && res.req.query.v)) {
+        // fonts, and anything requested with ?v=<hash> (the hash changes whenever the file changes)
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       } else {
+        // un-versioned icons/files: always re-check (a cheap 304 when unchanged)
         res.setHeader('Cache-Control', 'no-cache');
       }
     }

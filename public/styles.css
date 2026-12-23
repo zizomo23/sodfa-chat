@@ -2286,3 +2286,25 @@ html, body { height: 100%; overscroll-behavior: none; }
 /* while holding the mic only the (red) mic button stays visible under the overlay */
 .chat-form.holding > :not(#send-btn) { visibility: hidden; }
 .send-btn.rec-hold { transform: translateY(-4px) scale(1.2); }
+
+/* ---- visible "reply" button under every message ---- */
+.msg-foot { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
+.msg-row.stranger .msg-foot { flex-direction: row-reverse; }
+.msg-reply-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 800;
+  line-height: 1.5;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s, border-color 0.15s;
+}
+.msg-reply-btn:hover, .msg-reply-btn:active { background: var(--accent-soft); border-color: var(--accent); }
